@@ -41,9 +41,9 @@ An Automatic rule and a Hotkey rule may share a target. If the Automatic rule ke
 The cycle advances only when:
 
 1. at least one running process matches the rule, **and**
-2. the current pair has at least one device that resolves to an active device.
+2. the rule has at least one pair with a device that resolves to an active device.
 
-If the pair's devices are all unplugged or unavailable, the press is ignored and the cycle stays on that pair. Reconnect a device or edit the pair.
+One unavailable pair does not stop the cycle: it is skipped and the next available pair in the list is applied, wrapping around. If **every** pair is unavailable, the press is ignored, the cycle stays where it was, and SoundSwitch shows "No device is available for this rule — nothing switched." Reconnect a device or edit a pair, then press again.
 
 Pressing the hotkey with the application closed also leaves the cycle unchanged.
 

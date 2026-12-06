@@ -41,8 +41,9 @@ The cycle starts at the first pair and is kept in memory per rule.
 | 4th | Pair 1 again |
 
 - **All matching processes** receive the same pair on a press. Several browser or game child processes do not advance the cycle separately.
-- The cycle advances when the application is running and the current pair has at least one **available** device. It advances even if that pair was already active, so the next press still moves to the next pair.
-- A pair whose devices are all unavailable is not applied and **does not advance** the cycle. Plug the device back in and press again.
+- The cycle advances when the application is running and it finds a pair with at least one **available** device. It advances even if that pair was already active, so the next press still moves to the next pair.
+- A pair whose devices are all unavailable is **skipped**: the press keeps looking along the list, wrapping around, and applies the next pair that is available. A disconnected headset no longer blocks the cycle.
+- If **no** pair has an available device, the press does nothing, the cycle stays where it was, and SoundSwitch shows "No device is available for this rule — nothing switched." Reconnect a device and press again.
 - The cycle resets to pair 1 when the App Rules are reloaded — adding, editing, deleting, enabling, or disabling any rule — and when SoundSwitch restarts. Editing a rule therefore resets its cycle, and changing another rule resets it too.
 - The cycle does **not** reset just because the application exits. If you close the game and reopen it, the next press continues from where the cycle was.
 - Pressing the hotkey with the application closed does not advance the cycle.
