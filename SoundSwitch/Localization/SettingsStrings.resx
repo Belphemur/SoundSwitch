@@ -957,6 +957,9 @@ Press Esc to close.</value>
   <data name="appSoundLock.rule.noProcess" xml:space="preserve">
     <value>The application isn't running — nothing switched.</value>
   </data>
+  <data name="appSoundLock.rule.noDevice" xml:space="preserve">
+    <value>No device is available for this rule — nothing switched.</value>
+  </data>
   <data name="appSoundLock.rule.switchedApp" xml:space="preserve">
     <value>Switched {0}</value>
   </data>

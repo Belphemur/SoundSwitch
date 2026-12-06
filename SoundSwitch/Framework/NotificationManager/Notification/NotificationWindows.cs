@@ -61,6 +61,11 @@ internal class NotificationWindows : INotification
         ShowToastOrBalloon(NotificationContentBuilder.BuildAppRuleNoProcess());
     }
 
+    public void NotifyAppRuleNoDevice(AppSoundRule rule)
+    {
+        ShowToastOrBalloon(NotificationContentBuilder.BuildAppRuleNoDevice());
+    }
+
     public void NotifyMicrophoneMuteChanged(string deviceId, string microphoneName, bool newMuteState)
     {
         var data = NotificationContentBuilder.BuildMicrophoneMuteChanged(microphoneName, newMuteState);

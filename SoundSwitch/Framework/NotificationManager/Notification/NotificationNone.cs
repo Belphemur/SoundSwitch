@@ -39,6 +39,8 @@ internal class NotificationNone : INotification
 
     public void NotifyAppRuleNoProcess(AppSoundRule rule) { }
 
+    public void NotifyAppRuleNoDevice(AppSoundRule rule) { }
+
     public void NotifyMicrophoneMuteChanged(string deviceId, string microphoneName, bool newMuteState) { }
 
     public void OnSoundChanged(CachedSound newSound) { }
