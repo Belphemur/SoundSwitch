@@ -12,6 +12,7 @@
 * GNU General Public License for more details.
 ********************************************************************/
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -81,8 +82,14 @@ public abstract class ADeviceCycler(IAppSettings appSettings) : IDeviceCycler
     {
         using var currentDefaultDevice = AudioSwitcher.Instance.GetDefaultAudioEndpoint(type, ERole.eConsole);
         var defaultDev = currentDefaultDevice ?? audioDevices.Last();
-        var next = audioDevices.SkipWhile((device, _) => device.Id != defaultDev.Id).Skip(1).FirstOrDefault() ?? audioDevices[0];
-        return next;
+
+        // The concrete cyclers already filter their list to active devices, so every entry is
+        // usable and the shared walker reproduces the old ring advance: the entry after the
+        // current default, wrapping to the first. A default that isn't part of the list starts
+        // the walk before the first entry, which lands on it, as the old SkipWhile fallback did.
+        var currentIndex = Array.FindIndex(audioDevices, device => device.Id == defaultDev.Id);
+        var nextIndex = CycleSelector.NextUsableIndex(audioDevices, currentIndex, _ => true) ?? 0;
+        return audioDevices[nextIndex];
     }
 
     /// <summary>
