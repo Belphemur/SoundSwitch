@@ -601,9 +601,6 @@ namespace SoundSwitch.Services
                 return;
             }
 
-            var pairIndex = TakeNextPairIndex(rule.Id, pairs.Count);
-            var pair = pairs[pairIndex];
-
             // Find every matching process first so "nothing running" always wins over an
             // unavailable device: the user gets the actionable no-process message.
             var matches = new List<(uint ProcessId, string ProcessName, string ProcessPath)>();
@@ -631,22 +628,27 @@ namespace SoundSwitch.Services
                 }
             }
 
-            if (matches.Count == 0)
+            // Skip pairs whose devices aren't available right now and move to the next usable
+            // one, wrapping around. The cursor only moves past a pair that passed the check;
+            // neither a no-process press nor a fully unavailable cycle moves it (ADR D2/D3).
+            var pairIndex = TakeNextUsablePairIndex(rule, matches.Count);
+            if (pairIndex == null)
             {
-                _logger.Information("App rule hotkey pressed but no running process matches {ProcessPattern}", rule.ProcessPath);
-                _notificationManager.NotifyAppRuleNoProcess(rule);
-                RevertPairIndex(rule.Id, pairIndex, pairs.Count);
+                if (matches.Count == 0)
+                {
+                    _logger.Information("App rule hotkey pressed but no running process matches {ProcessPattern}", rule.ProcessPath);
+                    _notificationManager.NotifyAppRuleNoProcess(rule);
+                }
+                else
+                {
+                    _logger.Warning("App rule hotkey pressed but no device of any pair could be resolved for {ProcessPattern}", rule.ProcessPath);
+                    _notificationManager.NotifyAppRuleNoDevice(rule);
+                }
+
                 return;
             }
 
-            // A pair that resolves to no live device can't be applied; keep the cycle where
-            // it is so the user can plug the device back in and press again.
-            if (!CanApplyPair(pair))
-            {
-                _logger.Warning("App rule hotkey pressed but no device of pair {Index} could be resolved for {ProcessPattern}", pairIndex, rule.ProcessPath);
-                RevertPairIndex(rule.Id, pairIndex, pairs.Count);
-                return;
-            }
+            var pair = pairs[pairIndex.Value];
 
             var changed = false;
             // Switch-time resolution per role, kept through the loop: the banner reports what the
@@ -687,8 +689,8 @@ namespace SoundSwitch.Services
 
             // Notify even when the endpoint already matched: the hotkey did apply this pair,
             // and the banner is the feedback that tells the user which pair is now active.
-            // The cycle index was already reserved by TakeNextPairIndex, so a notification
-            // failure cannot block the cycle.
+            // The cursor was advanced after the usability check (ADR D5), so a notification
+            // failure cannot roll the cycle back.
             if (rule.Notify)
             {
                 // Roles come from the switch's own resolution (kept through the loop): an
@@ -709,7 +711,7 @@ namespace SoundSwitch.Services
 
             if (!changed)
             {
-                _logger.Debug("App rule pair {Index} for {ProcessPattern} was already applied", pairIndex, rule.ProcessPath);
+                _logger.Debug("App rule pair {Index} for {ProcessPattern} was already applied", pairIndex.Value, rule.ProcessPath);
             }
         }
 
@@ -724,28 +726,58 @@ namespace SoundSwitch.Services
                 device != null && DeviceResolver.Resolve(device, _audioDeviceLister) != null;
         }
 
-        private int TakeNextPairIndex(Guid ruleId, int pairCount)
+        /// <summary>
+        /// The hotkey press's cycle decision (ADR D2/D3/D5). With no matched process the
+        /// cursor is untouched (the caller sends the no-process message); otherwise the
+        /// rule's pairs are walked from the stored cursor (exclusive) to the next usable
+        /// one and the cursor advances past it — even when the eventual switch is a no-op.
+        /// Pure so the skip/wrap/advance semantics are unit-testable without audio.
+        /// </summary>
+        /// <param name="pairs">The rule's ordered device pairs.</param>
+        /// <param name="cursor">The stored cursor (index of the last applied pair).</param>
+        /// <param name="matchCount">Number of running processes matched by the press.</param>
+        /// <param name="isUsable">Whether a pair can be applied right now.</param>
+        /// <param name="nextCursor">The cursor to store; unchanged when nothing is returned.</param>
+        /// <returns>The pair index to apply, or <c>null</c> when nothing should be applied.</returns>
+        internal static int? SelectNextUsablePairIndex<T>(
+            IReadOnlyList<T> pairs,
+            int cursor,
+            int matchCount,
+            Func<T, bool> isUsable,
+            out int nextCursor)
         {
-            lock (_lock)
+            nextCursor = cursor;
+
+            // "Nothing running" wins over "device unavailable": leave the cycle where it is.
+            if (matchCount == 0)
             {
-                var index = _nextPairIndex.TryGetValue(ruleId, out var i) && i >= 0 && i < pairCount ? i : 0;
-                _nextPairIndex[ruleId] = pairCount <= 0 ? 0 : (index + 1) % pairCount;
-                return index;
+                return null;
             }
+
+            var index = CycleSelector.NextUsableIndex(pairs, cursor, isUsable);
+            if (index == null)
+            {
+                // No usable pair: the cursor does not move.
+                return null;
+            }
+
+            nextCursor = (index.Value + 1) % pairs.Count;
+            return index;
         }
 
-        private void RevertPairIndex(Guid ruleId, int appliedIndex, int pairCount)
+        private int? TakeNextUsablePairIndex(AppSoundRule rule, int matchCount)
         {
+            var pairs = rule.DevicePairs;
             lock (_lock)
             {
-                // Only rewind when this press still owns the cursor. A newer press that
-                // already took the next index must not be clobbered.
-                if (pairCount > 0 &&
-                    _nextPairIndex.TryGetValue(ruleId, out var next) &&
-                    next == (appliedIndex + 1) % pairCount)
+                var cursor = _nextPairIndex.TryGetValue(rule.Id, out var i) && i >= 0 && i < pairs.Count ? i : 0;
+                var index = SelectNextUsablePairIndex(pairs, cursor, matchCount, CanApplyPair, out var nextCursor);
+                if (index != null)
                 {
-                    _nextPairIndex[ruleId] = appliedIndex;
+                    _nextPairIndex[rule.Id] = nextCursor;
                 }
+
+                return index;
             }
         }
 
