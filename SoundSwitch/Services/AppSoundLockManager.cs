@@ -734,7 +734,7 @@ namespace SoundSwitch.Services
         /// Pure so the skip/wrap/advance semantics are unit-testable without audio.
         /// </summary>
         /// <param name="pairs">The rule's ordered device pairs.</param>
-        /// <param name="cursor">The stored cursor (index of the last applied pair).</param>
+        /// <param name="cursor">Index of the pair to try next (0 for a fresh rule).</param>
         /// <param name="matchCount">Number of running processes matched by the press.</param>
         /// <param name="isUsable">Whether a pair can be applied right now.</param>
         /// <param name="nextCursor">The cursor to store; unchanged when nothing is returned.</param>
@@ -754,7 +754,10 @@ namespace SoundSwitch.Services
                 return null;
             }
 
-            var index = CycleSelector.NextUsableIndex(pairs, cursor, isUsable);
+            // The cursor is the next pair to apply (0 on a fresh rule, then j+1 after a
+            // press). The shared walker is exclusive, so passing cursor - 1 makes it start
+            // at that pair; cursor 0 therefore starts the first press at pair 0.
+            var index = CycleSelector.NextUsableIndex(pairs, cursor - 1, isUsable);
             if (index == null)
             {
                 // No usable pair: the cursor does not move.
