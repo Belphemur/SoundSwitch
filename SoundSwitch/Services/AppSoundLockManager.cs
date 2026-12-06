@@ -729,8 +729,8 @@ namespace SoundSwitch.Services
         /// <summary>
         /// The hotkey press's cycle decision (ADR D2/D3/D5). With no matched process the
         /// cursor is untouched (the caller sends the no-process message); otherwise the
-        /// rule's pairs are walked from the stored cursor (exclusive) to the next usable
-        /// one and the cursor advances past it — even when the eventual switch is a no-op.
+        /// pairs are walked from the stored cursor (the next pair to apply) to the first
+        /// usable one and the cursor advances past it — even when the switch is a no-op.
         /// Pure so the skip/wrap/advance semantics are unit-testable without audio.
         /// </summary>
         /// <param name="pairs">The rule's ordered device pairs.</param>
