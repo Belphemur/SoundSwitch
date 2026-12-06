@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Reactive;
+using System.Reactive.Subjects;
+using System.Threading;
 
 using SoundSwitch.Audio.Manager.Interop.Enum;
 using SoundSwitch.Common.Framework.Audio.Collection;
@@ -54,5 +58,39 @@ public class FakeInfrastructure : IAppInfrastructure
 #pragma warning disable CS0067
     public event EventHandler<ExceptionEvent> ErrorTriggered;
 #pragma warning restore CS0067
+}
+
+/// <summary>
+///     In-memory <see cref="IAudioDeviceLister" /> over a fixed device set, so the shared
+///     active-device usability checks can run without audio infrastructure. Devices are filtered
+///     by flow and by <see cref="DeviceFullInfo.State" /> like the cached lister's snapshot.
+/// </summary>
+public class FakeAudioDeviceLister : IAudioDeviceLister
+{
+    private readonly IReadOnlyList<DeviceFullInfo> _devices;
+    private readonly Subject<DefaultDevicePayload> _defaultDeviceChanged = new();
+    private readonly Subject<DeviceVolumeChangedPayload> _deviceVolumeChanged = new();
+    private readonly Subject<Unit> _deviceListRefreshed = new();
+
+    public FakeAudioDeviceLister(params DeviceFullInfo[] devices) => _devices = devices;
+
+    public bool Refreshing => false;
+    public IObservable<DefaultDevicePayload> DefaultDeviceChanged => _defaultDeviceChanged;
+    public IObservable<DeviceVolumeChangedPayload> DeviceVolumeChanged => _deviceVolumeChanged;
+    public IObservable<Unit> DeviceListRefreshed => _deviceListRefreshed;
+
+    public void Refresh(CancellationToken token) { }
+
+    public DeviceReadOnlyCollection<DeviceFullInfo> GetDevices(EDataFlow type, EDeviceState state) =>
+        new(_devices.Where(device => device.Type == type && state.HasFlag(device.State)), type);
+
+    public void ProcessDeviceUpdates(IEnumerable<DeviceChangedEvent> deviceChangedEvents) { }
+
+    public void Dispose()
+    {
+        _defaultDeviceChanged.Dispose();
+        _deviceVolumeChanged.Dispose();
+        _deviceListRefreshed.Dispose();
+    }
 }
 
