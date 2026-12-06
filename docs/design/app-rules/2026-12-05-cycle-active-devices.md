@@ -56,9 +56,9 @@ One source of truth for the "cycle only moves to a usable entry" rule; no second
 `ApplyRuleToRunningProcesses` new flow:
 
 1. Build the process match list first (unchanged order — "nothing running" still wins over "device unavailable" and keeps its `NotifyAppRuleNoProcess` message).
-2. `CycleSelector.NextUsableIndex(pairs, cursor, CanApplyPair)` — scan from the stored cursor.
+2. `CycleSelector.NextUsableIndex(pairs, cursor - 1, CanApplyPair)` — the walker scans *after* its argument, so `cursor - 1` makes it start at the stored cursor (the pair to apply next). On a fresh rule the cursor is `0`, so the first press starts at pair `0`.
 3. No usable pair → the cursor does not move; notify the user (D4); log.
-4. Usable pair at `j` → apply it to every matched process (unchanged switch path, unchanged per-role skip when only one side of the pair resolves), then store the cursor as `j+1`.
+4. Usable pair at `j` → store the cursor as `(j+1) % pairs.Count` immediately after the usability check, then apply the pair to every matched process (unchanged switch path, unchanged per-role skip when only one side of the pair resolves). Storing before the per-process application is what makes a no-op or partly failing switch still advance the cycle (D5).
 
 ### D3 — Dead machinery removed (KISS)
 
