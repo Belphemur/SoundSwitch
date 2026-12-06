@@ -63,6 +63,23 @@ public class CycleSelectorTests
         CycleSelector.NextUsableIndex(Cycle, 1, Usable("b")).Should().Be(1);
     }
 
+    [TestCase(0, 1)]
+    [TestCase(1, 2)]
+    [TestCase(2, 0)]
+    public void NextUsableIndex_AllUsable_MatchesDeviceCyclerRingAdvance(int currentIndex, int expectedNext)
+    {
+        // ADeviceCycler advances to the entry after the current default, wrapping at the end.
+        CycleSelector.NextUsableIndex(Cycle, currentIndex, _ => true).Should().Be(expectedNext);
+    }
+
+    [Test]
+    public void NextUsableIndex_CurrentNotInCycle_StartsAtFirst()
+    {
+        // The old SkipWhile(...).FirstOrDefault() ?? audioDevices[0] fallback used when the
+        // current default isn't part of the list: -1 starts the walk at the first entry.
+        CycleSelector.NextUsableIndex(Cycle, -1, _ => true).Should().Be(0);
+    }
+
     [Test]
     public void NextUsableIndex_EmptyList_ReturnsNull()
     {
