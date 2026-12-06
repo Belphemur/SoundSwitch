@@ -18,12 +18,13 @@ using System.Collections.Generic;
 using SoundSwitch.Audio.Manager.Interop.Enum;
 
 using SoundSwitch.Common.Framework.Audio.Device;
+using SoundSwitch.Framework.Audio;
 using SoundSwitch.Localization;
 using SoundSwitch.Model;
 
 namespace SoundSwitch.Framework.DeviceCyclerManager.DeviceCycler;
 
-public class DeviceCyclerAvailable(IAppSettings appSettings, IDeviceService deviceService) : ADeviceCycler(appSettings)
+public class DeviceCyclerAvailable(IAppSettings appSettings, IDeviceService deviceService, DeviceUsability deviceUsability) : ADeviceCycler(appSettings, deviceUsability)
 {
     public override DeviceCyclerType TypeEnum => DeviceCyclerType.Available;
     public override string Label => SettingsStrings.cycleThrough_option_onlySelectedAudioDevices;

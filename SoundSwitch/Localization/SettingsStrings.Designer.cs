@@ -447,6 +447,15 @@ namespace SoundSwitch.Localization {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to No device is available for this rule — nothing switched..
+        /// </summary>
+        internal static string appSoundLock_rule_noDevice {
+            get {
+                return ResourceManager.GetString("appSoundLock.rule.noDevice", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Switched {0}.
         /// </summary>
         internal static string appSoundLock_rule_switchedApp {
