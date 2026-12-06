@@ -28,7 +28,7 @@ using SoundSwitch.UI.Menu;
 
 namespace SoundSwitch.Framework.DeviceCyclerManager.DeviceCycler;
 
-public abstract class ADeviceCycler(IAppSettings appSettings) : IDeviceCycler
+public abstract class ADeviceCycler(IAppSettings appSettings, DeviceUsability deviceUsability) : IDeviceCycler
 {
     public abstract DeviceCyclerType TypeEnum { get; }
     public abstract string Label { get; }
@@ -82,13 +82,19 @@ public abstract class ADeviceCycler(IAppSettings appSettings) : IDeviceCycler
     {
         using var currentDefaultDevice = AudioSwitcher.Instance.GetDefaultAudioEndpoint(type, ERole.eConsole);
         var defaultDev = currentDefaultDevice ?? audioDevices.Last();
+        return GetNextUsableDevice(audioDevices, defaultDev.Id);
+    }
 
-        // The concrete cyclers already filter their list to active devices, so every entry is
-        // usable and the shared walker reproduces the old ring advance: the entry after the
-        // current default, wrapping to the first. A default that isn't part of the list starts
-        // the walk before the first entry, which lands on it, as the old SkipWhile fallback did.
-        var currentIndex = Array.FindIndex(audioDevices, device => device.Id == defaultDev.Id);
-        var nextIndex = CycleSelector.NextUsableIndex(audioDevices, currentIndex, _ => true) ?? 0;
+    /// <summary>
+    /// Ring-advance from the current default to the next device the shared
+    /// <see cref="DeviceUsability"/> predicate accepts, wrapping at the end. A current default
+    /// that isn't part of the list starts the walk at the first entry, as before. Protected so
+    /// tests can drive the selection without audio hardware.
+    /// </summary>
+    protected DeviceInfo GetNextUsableDevice(DeviceInfo[] audioDevices, string currentDefaultId)
+    {
+        var currentIndex = Array.FindIndex(audioDevices, device => device.Id == currentDefaultId);
+        var nextIndex = CycleSelector.NextUsableIndex(audioDevices, currentIndex, deviceUsability.IsUsable) ?? 0;
         return audioDevices[nextIndex];
     }
 

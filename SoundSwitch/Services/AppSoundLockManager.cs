@@ -12,6 +12,7 @@ using Serilog;
 using SoundSwitch.Audio.Manager;
 using SoundSwitch.Audio.Manager.Interop.Enum;
 using SoundSwitch.Common.Framework.Audio.Device;
+using SoundSwitch.Framework.Audio;
 using SoundSwitch.Framework.Configuration;
 using SoundSwitch.Framework.NotificationManager;
 using SoundSwitch.Framework.Telemetry;
@@ -30,6 +31,7 @@ namespace SoundSwitch.Services
         private readonly ProcessMonitor _processMonitor;
         private readonly NotificationManager _notificationManager;
         private readonly IAudioDeviceLister _audioDeviceLister;
+        private readonly DeviceUsability _deviceUsability;
         private readonly HotkeyRegistry _hotkeyRegistry;
         private readonly ILogger _logger = Log.ForContext<AppSoundLockManager>();
         private readonly object _lock = new();
@@ -69,6 +71,7 @@ namespace SoundSwitch.Services
             _processMonitor = processMonitor;
             _notificationManager = notificationManager;
             _audioDeviceLister = audioDeviceLister;
+            _deviceUsability = new DeviceUsability(audioDeviceLister);
             _hotkeyRegistry = hotkeyRegistry;
             _assignmentReconciler = new AppRuleAssignmentReconciler(configuration, audioSwitcher);
         }
@@ -716,15 +719,14 @@ namespace SoundSwitch.Services
         }
 
         /// <summary>
-        /// Whether at least one side of the pair resolves to a live device.
+        /// Whether at least one side of the pair is usable right now, through the shared
+        /// <see cref="DeviceUsability"/> predicate. The switch path keeps
+        /// <see cref="DeviceResolver.Resolve(DeviceInfo?, IAudioDeviceLister)"/> for self-heal;
+        /// internal so the routing is unit-testable without audio infrastructure.
         /// </summary>
-        private bool CanApplyPair(AppSoundRuleDevicePair pair)
-        {
-            return Resolves(pair.Playback) || Resolves(pair.Recording);
-
-            bool Resolves(DeviceInfo? device) =>
-                device != null && DeviceResolver.Resolve(device, _audioDeviceLister) != null;
-        }
+        internal bool CanApplyPair(AppSoundRuleDevicePair pair) =>
+            (pair.Playback != null && _deviceUsability.IsUsable(pair.Playback)) ||
+            (pair.Recording != null && _deviceUsability.IsUsable(pair.Recording));
 
         /// <summary>
         /// The hotkey press's cycle decision (ADR D2/D3/D5). With no matched process the
@@ -831,6 +833,8 @@ namespace SoundSwitch.Services
         /// self-heal the stored <see cref="DeviceInfo"/> when the live device differs (new id or name,
         /// e.g. after a driver update). This is what keeps rules working and turns the migrated
         /// name=id placeholder rules back into properly named rules after the first successful match.
+        /// Unlike the usability check (<see cref="DeviceUsability.IsUsable"/>), this is intentionally
+        /// the full resolver: only a pair that is actually applied refreshes the stored identity.
         /// </summary>
         /// <returns>The switch outcome, including the resolved device for the notification.</returns>
         private RuleDeviceSwitchResult SwitchRuleDevice(AppSoundRuleDevicePair pair, Func<AppSoundRuleDevicePair, DeviceInfo?> getter, Action<AppSoundRuleDevicePair, DeviceInfo> setter, EDataFlow flow, uint processId)
