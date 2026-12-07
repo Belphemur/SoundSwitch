@@ -464,9 +464,10 @@ public class DeviceService : IDeviceService
     /// toggle and the mute-all set request (IPC <c>MuteRequest</c> / CLI parity).
     /// </summary>
     /// <remarks>
-    /// An endpoint that cannot be changed is logged and skipped; the action only fails when no
-    /// endpoint changed. The result name is the localized "All microphones" label and the state
-    /// is the aggregate re-read from the endpoints, never just the requested state.
+    /// An endpoint that cannot be changed — failing or throwing during its device lookup, which
+    /// happens outside the toggler's guarded interaction — is logged and skipped; the action only
+    /// fails when no endpoint changed. The result name is the localized "All microphones" label
+    /// and the state is the aggregate re-read from the endpoints, never just the requested state.
     /// </remarks>
     private (string DeviceName, bool IsMuted)? SetAllMicrophonesMuteState(bool muteState)
     {
@@ -481,13 +482,23 @@ public class DeviceService : IDeviceService
         var changed = 0;
         foreach (var endpoint in endpoints)
         {
-            if (_microphoneMuteToggler.SetMicrophoneMuteState(endpoint.Id, muteState) != null)
+            // One broken endpoint must not abort the action: it counts as unchanged and the loop
+            // keeps covering the remaining microphones.
+            try
             {
-                changed++;
+                if (_microphoneMuteToggler.SetMicrophoneMuteState(endpoint.Id, muteState) != null)
+                {
+                    changed++;
+                }
+                else
+                {
+                    Log.Warning("Couldn't {Action} capture endpoint {DeviceName} ({DeviceId}) in the mute-all action",
+                        muteState ? "mute" : "unmute", GetMicrophoneBannerName(endpoint), endpoint.Id);
+                }
             }
-            else
+            catch (Exception exception)
             {
-                Log.Warning("Couldn't {Action} capture endpoint {DeviceName} ({DeviceId}) in the mute-all action",
+                Log.Warning(exception, "Couldn't {Action} capture endpoint {DeviceName} ({DeviceId}) in the mute-all action",
                     muteState ? "mute" : "unmute", GetMicrophoneBannerName(endpoint), endpoint.Id);
             }
         }
@@ -502,16 +513,34 @@ public class DeviceService : IDeviceService
         if (changed < endpoints.Count)
             Log.Warning("The mute-all action changed {Changed} of {Total} active capture endpoints", changed, endpoints.Count);
 
-        // Aggregate by re-reading: the setter results echo the request, so a partial failure must
-        // not report a "muted" verdict the endpoints didn't confirm. Unreadable endpoints count
-        // as unmuted so the verdict never claims more than what was confirmed.
+        // Aggregate by re-reading (guarded per endpoint, so one throwing lookup cannot abort the
+        // verdict): the setter results echo the request, so the verdict comes from what the
+        // endpoints actually report.
         var states = endpoints
-            .Select(endpoint => _microphoneMuteToggler.GetMuteState(endpoint.Id))
+            .Select(ReadEndpointMuted)
             .Where(state => state != null)
             .ToList();
-        var allMuted = states.Count > 0 && states.All(state => state.Value.MuteState);
+        var allMuted = states.Count > 0 && states.All(state => state.Value);
         Log.Information("The active capture endpoints are now {State}", allMuted ? "all muted" : "not all muted");
         return (AllMicrophonesLabel, allMuted);
+    }
+
+    /// <summary>
+    /// Reads one endpoint's live mute state for the mute-all decisions, isolated so a throwing
+    /// device lookup counts as unreadable instead of aborting the action.
+    /// </summary>
+    private bool? ReadEndpointMuted(DeviceFullInfo endpoint)
+    {
+        try
+        {
+            return _microphoneMuteToggler.GetMuteState(endpoint.Id)?.MuteState;
+        }
+        catch (Exception exception)
+        {
+            Log.Warning(exception, "Couldn't read the mute state of capture endpoint {DeviceName} ({DeviceId}) during the mute-all action",
+                GetMicrophoneBannerName(endpoint), endpoint.Id);
+            return null;
+        }
     }
 
     /// <summary>

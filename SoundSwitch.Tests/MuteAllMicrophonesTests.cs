@@ -59,19 +59,24 @@ public class MuteAllMicrophonesTests
     {
         public readonly List<(string DeviceId, bool MuteState)> SetCalls = new();
         public readonly HashSet<string> FailingEndpoints = new();
+        public readonly HashSet<string> ThrowingEndpoints = new();
         public readonly Dictionary<string, bool> States = new();
 
         public (string Name, bool MuteState)? SetMicrophoneMuteState(string deviceId, bool muteState)
         {
             SetCalls.Add((deviceId, muteState));
+            if (ThrowingEndpoints.Contains(deviceId)) throw new InvalidOperationException("endpoint lookup failed");
             if (FailingEndpoints.Contains(deviceId)) return null;
 
             States[deviceId] = muteState;
             return ("Fake microphone", muteState);
         }
 
-        public (string Name, bool MuteState)? GetMuteState(string deviceId) =>
-            States.TryGetValue(deviceId, out var muted) ? ("Fake microphone", muted) : null;
+        public (string Name, bool MuteState)? GetMuteState(string deviceId)
+        {
+            if (ThrowingEndpoints.Contains(deviceId)) throw new InvalidOperationException("endpoint lookup failed");
+            return States.TryGetValue(deviceId, out var muted) ? ("Fake microphone", muted) : null;
+        }
 
         public (string Name, bool MuteState)? ToggleMute(string deviceId) => null;
         public (string Name, bool MuteState)? SetConfiguredMuteState(bool muteState, string deviceId) => null;
@@ -185,6 +190,26 @@ public class MuteAllMicrophonesTests
         result!.Value.IsMuted.Should().BeTrue("the aggregate re-read only claims what was confirmed");
         toggler.SetCalls.Should().BeEquivalentTo(new[] { (FirstMicId, true), (SecondMicId, true) });
         errors.Should().BeEmpty("a partial failure is logged, not raised");
+    }
+
+    [Test]
+    public void ToggleMute_WhenOneEndpointThrows_StillMutesTheOthers()
+    {
+        AppConfigs.Configuration.MuteAllMicrophones = true;
+        var first = CaptureEndpoint(FirstMicId, "First microphone", isMuted: false);
+        var second = CaptureEndpoint(SecondMicId, "Second microphone", isMuted: false);
+        using var lister = new FakeAudioDeviceLister(first, second);
+        var toggler = new FakeMuteToggler { ThrowingEndpoints = { FirstMicId } };
+        var (deviceService, _, errors) = ComposeDeviceService(lister, toggler);
+
+        // A throwing device lookup on one endpoint must not abort the whole action.
+        var result = deviceService.ToggleMicrophoneMute();
+
+        result.Should().NotBeNull("the throwing endpoint is logged and skipped, the press still succeeds");
+        result!.Value.IsMuted.Should().BeTrue("the aggregate re-read only claims what was confirmed");
+        toggler.SetCalls.Should().BeEquivalentTo(new[] { (FirstMicId, true), (SecondMicId, true) },
+            "every endpoint is attempted even after one threw");
+        errors.Should().BeEmpty("the press changed an endpoint, so no application error is raised");
     }
 
     [Test]
