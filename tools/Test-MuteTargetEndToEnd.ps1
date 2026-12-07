@@ -449,10 +449,31 @@ finally {
     # result, so each step is isolated and only warns.
     if ($muteSnapshot.Count -gt 0) {
         Write-Host 'Restoring per-device mute states...' -ForegroundColor DarkGray
+
+        # The per-device reads and sets below only make sense in single-device mode: if the run
+        # failed before the section switched back, leave mute-all first.
+        try {
+            & $ControlScript -MuteTarget 'Windows default input' -NoBuild -NoLaunch -TimeoutSeconds $TimeoutSeconds *> $null
+        }
+        catch {
+            Write-Warning "Could not leave the all-microphones mode before restoring device states."
+        }
+
         foreach ($entry in @($muteSnapshot)) {
             try {
                 & $ControlScript -MuteTarget $entry.Device -NoBuild -NoLaunch -TimeoutSeconds $TimeoutSeconds *> $null
                 if ($LASTEXITCODE -ne 0) { continue }
+
+                # A device can disconnect between the selection and the request; an unavailable
+                # target falls back to the Windows default input, and the recorded state would
+                # then be applied to the wrong device. Confirm the selection still resolves to
+                # the entry — the same check the snapshot path uses.
+                $resolvedState = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute')
+                if ($resolvedState.Name -ne $entry.Device) {
+                    Write-Warning "Skipping restore of '$($entry.Device)': the mute target no longer resolves to it."
+                    continue
+                }
+
                 $targetLiteral = if ($entry.IsMuted) { 'true' } else { 'false' }
                 $null = Invoke-Cli -CliExe $cli -Command "mute --state $targetLiteral"
             }
