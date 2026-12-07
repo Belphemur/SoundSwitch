@@ -36,12 +36,14 @@ public class MuteAllMicrophonesTests
 
     private bool _originalMuteAll;
     private bool _originalLimitBanners;
+    private DeviceInfo _originalMuteTarget;
 
     [SetUp]
     public void SetUp()
     {
         _originalMuteAll = AppConfigs.Configuration.MuteAllMicrophones;
         _originalLimitBanners = AppConfigs.Configuration.LimitMuteBannersToTarget;
+        _originalMuteTarget = AppConfigs.Configuration.MuteRecordingDevice;
     }
 
     [TearDown]
@@ -49,6 +51,9 @@ public class MuteAllMicrophonesTests
     {
         AppConfigs.Configuration.MuteAllMicrophones = _originalMuteAll;
         AppConfigs.Configuration.LimitMuteBannersToTarget = _originalLimitBanners;
+        // Written directly to the in-memory configuration (never through the settings service),
+        // so restoring it the same way never touches the machine's configuration file.
+        AppConfigs.Configuration.MuteRecordingDevice = _originalMuteTarget;
     }
 
     /// <summary>
@@ -356,10 +361,17 @@ public class MuteAllMicrophonesTests
     public void MuteEvents_WithFlagOff_KeepTheSingleTargetTracking()
     {
         AppConfigs.Configuration.MuteAllMicrophones = false;
+        // Pin the mute target to a second fake endpoint so the test owns the resolution: the
+        // machine's persisted target must not be consulted (a name match would track this
+        // event's endpoint, an unresolvable one would heal and save the configuration, and no
+        // stored target at all would fall back to a real default-input COM lookup). An
+        // exact-id target resolves against the fake lister without healing or saving.
         var first = CaptureEndpoint(FirstMicId, "First microphone", isMuted: false);
-        using var lister = new FakeAudioDeviceLister(first);
+        var second = CaptureEndpoint(SecondMicId, "Second microphone", isMuted: false);
+        using var lister = new FakeAudioDeviceLister(first, second);
         var (deviceService, _, _) = ComposeDeviceService(lister, new FakeMuteToggler());
         deviceService.SubscribeAudioDeviceEvents();
+        AppConfigs.Configuration.MuteRecordingDevice = new DeviceInfo("Second microphone", SecondMicId, EDataFlow.eCapture, false, DateTime.UtcNow);
 
         var tracked = new List<string>();
         deviceService.DefaultMicMuteChanged += (_, args) => tracked.Add(args.DeviceId);
