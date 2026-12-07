@@ -38,10 +38,22 @@ public class FakeDeviceService : IDeviceService
     public bool UnselectDevice(DeviceFullInfo device) => false;
     public bool SetActiveDevice(DeviceInfo device) => false;
     public bool CycleActiveDevice(EDataFlow type) => false;
-    public (string DeviceName, bool IsMuted)? ToggleMicrophoneMute() => null;
-    public (string DeviceName, bool IsMuted)? GetMicrophoneMuteState() => null;
-    public (string DeviceName, bool IsMuted)? SetMicrophoneMuteState(bool muteState) => null;
-    public (string DeviceName, bool IsMuted)? SetMicrophoneMuteState(string deviceId, bool muteState) => null;
+    public (string DeviceName, bool IsMuted)? ToggleMicrophoneMute() => MicrophoneMuteState;
+
+    /// <summary>State returned by <see cref="GetMicrophoneMuteState" />; null keeps the "no microphone" behaviour.</summary>
+    public (string DeviceName, bool IsMuted)? MicrophoneMuteState { get; set; }
+
+    public (string DeviceName, bool IsMuted)? GetMicrophoneMuteState() => MicrophoneMuteState;
+    public (string DeviceName, bool IsMuted)? SetMicrophoneMuteState(bool muteState) => MicrophoneMuteState;
+
+    /// <summary>Per-endpoint set calls recorded for tests that drive a per-mic path (e.g. banner clicks).</summary>
+    public readonly List<(string DeviceId, bool MuteState)> SetMicrophoneMuteStateCalls = new();
+
+    public (string DeviceName, bool IsMuted)? SetMicrophoneMuteState(string deviceId, bool muteState)
+    {
+        SetMicrophoneMuteStateCalls.Add((deviceId, muteState));
+        return null;
+    }
 }
 
 /// <summary>
@@ -77,6 +89,10 @@ public class FakeAudioDeviceLister : IAudioDeviceLister
     public bool Refreshing => false;
     public IObservable<DefaultDevicePayload> DefaultDeviceChanged => _defaultDeviceChanged;
     public IObservable<DeviceVolumeChangedPayload> DeviceVolumeChanged => _deviceVolumeChanged;
+
+    /// <summary>Push endpoint-volume events through the observable, like the cached lister's OS callbacks would.</summary>
+    public Subject<DeviceVolumeChangedPayload> DeviceVolumeChangedSubject => _deviceVolumeChanged;
+
     public IObservable<Unit> DeviceListRefreshed => _deviceListRefreshed;
 
     public void Refresh(CancellationToken token) { }

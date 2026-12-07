@@ -17,11 +17,14 @@
          flips the state on it.
       5. Switches the target back to "Windows default input" and verifies the CLI
          reports the Windows default input again and the stored target is cleared.
-      6. Simulates a target that is unavailable (a device snapshot that matches no
+      6. Selects the "All microphones" entry, verifies the flag is persisted, the
+         CLI reports the all-microphones aggregate state, and toggling flips that
+         aggregate; then returns to the default input and verifies the flag cleared.
+      7. Simulates a target that is unavailable (a device snapshot that matches no
          connected endpoint), restarts the app, and verifies the mute action falls
          back to the Windows default input while the selection is still kept in the
          configuration so it resumes when the device returns.
-      7. Restores the original configuration and stops the app it launched.
+      8. Restores the original configuration and stops the app it launched.
 
     Steps 3-5 need at least one usable microphone. Use -TargetName to pick a specific
     one by name; by default the first microphone that differs from the current
@@ -331,6 +334,37 @@ try {
     $default = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute')
     Write-Host "  Default input: $($default.Name)"
     Assert-True -Condition ($default.Name.Length -gt 0) -Message 'The mute command reports the Windows default input again'
+
+    # --- Mute all microphones --------------------------------------------------------
+
+    Write-Host ''
+    Write-Host 'Mute-all microphones mode' -ForegroundColor Cyan
+    & $ControlScript -MuteTarget 'All microphones' -NoBuild -TimeoutSeconds $TimeoutSeconds
+    if ($LASTEXITCODE -ne 0) { throw 'Selecting the all-microphones entry failed.' }
+
+    $configAll = Read-Config
+    Assert-True -Condition ($configAll.PSObject.Properties.Name -contains 'MuteAllMicrophones') -Message 'The mute-all flag is persisted'
+    if (-not ($configAll.PSObject.Properties.Name -contains 'MuteAllMicrophones')) {
+        throw 'Cannot continue: the mute-all flag was not persisted.'
+    }
+    Assert-True -Condition ($configAll.MuteAllMicrophones) -Message 'Selecting All microphones turns the flag on'
+
+    $allReport = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute')
+    Assert-Equal -Expected 'All microphones' -Actual $allReport.Name -Message 'The mute command reports the all-microphones mode'
+
+    $allToggled = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute -t')
+    Assert-True -Condition ($allToggled.IsMuted -ne $allReport.IsMuted) -Message 'Toggling flips the aggregate all-microphones state'
+    Assert-Equal -Expected 'All microphones' -Actual $allToggled.Name -Message 'Toggling stays in the all-microphones mode'
+
+    $allRestored = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute -t')
+    Assert-Equal -Expected $allReport.IsMuted -Actual $allRestored.IsMuted -Message 'Toggling back restores the aggregate state'
+
+    # Back to the default input: the flag clears and no target stays stored.
+    & $ControlScript -MuteTarget 'Windows default input' -NoBuild -TimeoutSeconds $TimeoutSeconds
+    if ($LASTEXITCODE -ne 0) { throw 'Selecting the default input failed.' }
+    $configAfterAll = Read-Config
+    Assert-True -Condition (-not $configAfterAll.MuteAllMicrophones) -Message 'Choosing the default input clears the mute-all flag'
+    Assert-True -Condition (-not (Test-ConfigHasTarget $configAfterAll)) -Message 'The default input keeps the stored target cleared'
 
     # --- Unavailable target falls back but keeps the selection ----------------------
 
