@@ -23,7 +23,7 @@ Check the boxes next to the devices you want to include in the rotation. Devices
 The **Mute microphone** dropdown at the bottom of the tab chooses which input the **Toggle mute** hotkey (and the tray/CLI mute action) controls:
 
 - **Windows default input** — Mutes the Windows default communication input (default).
-- **All microphones** — Applies the mute to every connected microphone at once. One press mutes them all as soon as any of them is live; the next press unmutes them all once every microphone was muted. Each microphone still gets its own notification, so you can see at a glance which ones went quiet. A microphone that cannot be muted is logged and skipped — the others are still muted.
+- **All microphones** — Applies the mute to every connected microphone at once. One press mutes them all as soon as any of them is live; the next press unmutes them all once every microphone was muted. Each microphone whose mute state changes gets its own notification — what that feedback looks like depends on the microphone mute notification style: a banner or a Windows toast can name each microphone, a sound is audible but does not tell you which microphone changed, and with notifications off there is no feedback at all. A microphone that cannot be muted is logged and skipped — the others are still muted.
 - **A specific device** — Mutes exactly the chosen input, even a virtual input such as NVIDIA Broadcast or a virtual cable, whether or not it is part of the switching rotation.
 
 **All microphones** is the safest choice when your apps pick their own device — Discord and Teams can capture a different microphone than the Windows default, which is why a single-device mute sometimes leaves you audible even though SoundSwitch reported the mute. Like any Windows endpoint mute, this mutes the microphone inputs; an application that captures a device in exclusive mode can bypass endpoint mute, so treat it as the strongest mute Windows offers rather than a guaranteed input cutoff.
@@ -41,7 +41,7 @@ Microphone mute notifications are configured on the **Notifications** tab. The *
 - **Checked (default)** — A banner appears only for the microphone selected in **Mute microphone**. Mute changes on your other microphones stay silent.
 - **Unchecked** — A banner appears for every microphone mute change.
 
-This option only limits **banners**, and banners only appear while the microphone mute notification is set to **Banner** (see [Notifications](notifications.md)). If you use a Windows toast or a sound for microphone mute notifications, every microphone keeps notifying you regardless. The limit also does not apply while **All microphones** is selected in **Mute microphone**: since the mute action then covers every microphone, each one gets its own banner.
+This option only limits **banners**, and banners only appear while the microphone mute notification is set to **Banner** (see [Notifications](notifications.md)). If you use a Windows toast or a sound for microphone mute notifications, every microphone keeps notifying you regardless. The limit also does not apply while **All microphones** is selected in **Mute microphone**: every microphone is in scope for banner notifications when its state changes. With a fading style, only the microphones whose state actually changed show a banner on a given press — one that was already muted does not get another; with the persistent style, one banner is pinned for each currently muted microphone.
 
 See [Notifications](notifications.md) for the Microphone On/Off notification styles.
 
