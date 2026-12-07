@@ -116,7 +116,7 @@ public class MuteAllMicrophonesTests
         var first = CaptureEndpoint(FirstMicId, "First microphone", isMuted: true);
         var second = CaptureEndpoint(SecondMicId, "Second microphone", isMuted: false);
         using var lister = new FakeAudioDeviceLister(first, second);
-        var toggler = new FakeMuteToggler();
+        var toggler = new FakeMuteToggler { States = { [FirstMicId] = true, [SecondMicId] = false } };
         var (deviceService, _, errors) = ComposeDeviceService(lister, toggler);
 
         var result = deviceService.ToggleMicrophoneMute();
@@ -135,7 +135,7 @@ public class MuteAllMicrophonesTests
         var first = CaptureEndpoint(FirstMicId, "First microphone", isMuted: true);
         var second = CaptureEndpoint(SecondMicId, "Second microphone", isMuted: true);
         using var lister = new FakeAudioDeviceLister(first, second);
-        var toggler = new FakeMuteToggler();
+        var toggler = new FakeMuteToggler { States = { [FirstMicId] = true, [SecondMicId] = true } };
         var (deviceService, _, errors) = ComposeDeviceService(lister, toggler);
 
         var result = deviceService.ToggleMicrophoneMute();
@@ -143,6 +143,47 @@ public class MuteAllMicrophonesTests
         result.Should().NotBeNull();
         result!.Value.IsMuted.Should().BeFalse("every endpoint was already muted, so the press unmutes them all");
         toggler.SetCalls.Should().BeEquivalentTo(new[] { (FirstMicId, false), (SecondMicId, false) });
+        errors.Should().BeEmpty();
+    }
+
+    [Test]
+    public void ToggleMute_WhenTheCacheIsStale_FollowsTheLiveEndpointStates()
+    {
+        AppConfigs.Configuration.MuteAllMicrophones = true;
+        // The lister cache still says "all muted" (the OS notification has not been handled
+        // yet), but the live read sees one unmuted endpoint: the direction must follow the
+        // live state, not the stale snapshot.
+        var first = CaptureEndpoint(FirstMicId, "First microphone", isMuted: true);
+        var second = CaptureEndpoint(SecondMicId, "Second microphone", isMuted: true);
+        using var lister = new FakeAudioDeviceLister(first, second);
+        var toggler = new FakeMuteToggler { States = { [FirstMicId] = true, [SecondMicId] = false } };
+        var (deviceService, _, errors) = ComposeDeviceService(lister, toggler);
+
+        var result = deviceService.ToggleMicrophoneMute();
+
+        result.Should().NotBeNull();
+        toggler.SetCalls.Should().BeEquivalentTo(new[] { (FirstMicId, true), (SecondMicId, true) },
+            "the live unmuted endpoint wins over the all-muted cache, so the press mutes everything");
+        errors.Should().BeEmpty();
+    }
+
+    [Test]
+    public void ToggleMute_WhenTheCacheIsStaleInReverse_UnmutesEverything()
+    {
+        AppConfigs.Configuration.MuteAllMicrophones = true;
+        // The lister cache says "all live", the endpoints are actually all muted: the press
+        // must unmute them instead of muting again.
+        var first = CaptureEndpoint(FirstMicId, "First microphone", isMuted: false);
+        var second = CaptureEndpoint(SecondMicId, "Second microphone", isMuted: false);
+        using var lister = new FakeAudioDeviceLister(first, second);
+        var toggler = new FakeMuteToggler { States = { [FirstMicId] = true, [SecondMicId] = true } };
+        var (deviceService, _, errors) = ComposeDeviceService(lister, toggler);
+
+        var result = deviceService.ToggleMicrophoneMute();
+
+        result.Should().NotBeNull();
+        toggler.SetCalls.Should().BeEquivalentTo(new[] { (FirstMicId, false), (SecondMicId, false) },
+            "the live all-muted state wins over the stale all-live cache, so the press unmutes everything");
         errors.Should().BeEmpty();
     }
 

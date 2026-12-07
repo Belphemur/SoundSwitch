@@ -456,7 +456,11 @@ public class DeviceService : IDeviceService
             return null;
         }
 
-        return SetAllMicrophonesMuteState(endpoints.Any(endpoint => !endpoint.IsMuted));
+        // Direction from live reads, not the lister cache: the cached IsMuted only updates when
+        // the asynchronous OS volume notification is handled, so a press landing inside that
+        // window would pick the wrong direction. Unreadable endpoints count as unmuted.
+        var anyUnmuted = endpoints.Any(endpoint => ReadEndpointMuted(endpoint) != true);
+        return SetAllMicrophonesMuteState(anyUnmuted);
     }
 
     /// <summary>
