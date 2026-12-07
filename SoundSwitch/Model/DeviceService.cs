@@ -356,10 +356,13 @@ public class DeviceService : IDeviceService
     }
 
     /// <summary>
-    /// Whether mute banners may be shown for the given recording endpoint.
+    /// Whether mute banners may be shown for the given recording endpoint. Mute-all mode puts
+    /// every endpoint in scope: the user opted into covering everything, so the per-microphone
+    /// banners must not be suppressed by the single-target limit (ADR decision D3).
     /// </summary>
     private bool IsMuteBannerInScope(string deviceId, string targetId)
     {
+        if (AppConfigs.Configuration.MuteAllMicrophones) return true;
         if (!AppConfigs.Configuration.LimitMuteBannersToTarget) return true;
 
         return IsTrackedMuteDevice(deviceId, targetId);
@@ -392,7 +395,12 @@ public class DeviceService : IDeviceService
     /// </summary>
     internal IReadOnlyCollection<(string Id, string Name, bool IsMuted)> GetInScopeMutedMicrophones()
     {
-        var targetId = AppConfigs.Configuration.LimitMuteBannersToTarget ? GetConfiguredOrDefaultMuteDeviceId() : null;
+        // Mute-all mode scopes the banners to every active capture endpoint, exactly like the
+        // unlimited scope: the flag overrides the single-target limit so the reconcile feed
+        // keeps one banner per microphone (ADR decision D3).
+        var limitToTarget = !AppConfigs.Configuration.MuteAllMicrophones &&
+                            AppConfigs.Configuration.LimitMuteBannersToTarget;
+        var targetId = limitToTarget ? GetConfiguredOrDefaultMuteDeviceId() : null;
         // Read the lister's cached states on the UI thread when applying the refresh.
         // Capturing them before dispatch could overwrite a newer live mute event.
         return _audioDeviceLister.GetDevices(EDataFlow.eCapture, EDeviceState.Active)
