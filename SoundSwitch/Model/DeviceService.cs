@@ -245,7 +245,10 @@ public class DeviceService : IDeviceService
     private void HandleMicrophoneMuteChanged(DeviceVolumeChangedPayload payload)
     {
         var muteAll = AppConfigs.Configuration.MuteAllMicrophones;
-        var muteTargetId = GetConfiguredOrDefaultMuteDeviceId();
+        // Mute-all tracking and the banner scope don't use the target id: skip the resolution so
+        // a dormant stored target neither logs fallback warnings nor heals/saves config on every
+        // endpoint event. Both consumers below short-circuit on the flag before touching the id.
+        var muteTargetId = muteAll ? null : GetConfiguredOrDefaultMuteDeviceId();
 
         // The mute-state tray icon keys off the tracked microphone. In mute-all mode every
         // active capture endpoint is tracked: each event re-reads the aggregate "all muted?"
