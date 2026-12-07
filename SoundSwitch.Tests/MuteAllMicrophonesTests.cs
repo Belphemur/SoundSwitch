@@ -290,6 +290,39 @@ public class MuteAllMicrophonesTests
     }
 
     [Test]
+    public void GetMicrophoneMuteStateLive_WithFlagOn_ReportsTheLiveEndpointStates()
+    {
+        AppConfigs.Configuration.MuteAllMicrophones = true;
+        // The lister cache says every endpoint is muted, but a state change made outside the
+        // app has not reached it: only the live reads see the unmuted endpoint.
+        var first = CaptureEndpoint(FirstMicId, "First microphone", isMuted: true);
+        var second = CaptureEndpoint(SecondMicId, "Second microphone", isMuted: true);
+        using var lister = new FakeAudioDeviceLister(first, second);
+        var toggler = new FakeMuteToggler { States = { [FirstMicId] = true, [SecondMicId] = false } };
+        var (deviceService, _, _) = ComposeDeviceService(lister, toggler);
+
+        deviceService.GetMicrophoneMuteState()!.Value.IsMuted.Should().BeTrue(
+            "the display-grade read keeps using the lister cache the tray icon repaints on (ADR §6.4)");
+        deviceService.GetMicrophoneMuteState()!.Value.DeviceName.Should().Be(AllMicrophonesLabel);
+
+        var live = deviceService.GetMicrophoneMuteStateLive();
+        live.Should().NotBeNull();
+        live!.Value.DeviceName.Should().Be(AllMicrophonesLabel);
+        live.Value.IsMuted.Should().BeFalse(
+            "the decision-grade read (IPC MicrophoneStateRequest / CLI toggle direction) judges live endpoint states, so a stale cache can neither flip the toggle direction nor make a mute request look redundant");
+    }
+
+    [Test]
+    public void GetMicrophoneMuteStateLive_WithFlagOn_WithoutEndpoints_ReturnsNull()
+    {
+        AppConfigs.Configuration.MuteAllMicrophones = true;
+        using var lister = new FakeAudioDeviceLister();
+        var (deviceService, _, _) = ComposeDeviceService(lister, new FakeMuteToggler());
+
+        deviceService.GetMicrophoneMuteStateLive().Should().BeNull("no capture endpoint means no microphone to report");
+    }
+
+    [Test]
     public void GetMicrophoneMuteState_WithFlagOn_WithoutEndpoints_ReturnsNull()
     {
         AppConfigs.Configuration.MuteAllMicrophones = true;

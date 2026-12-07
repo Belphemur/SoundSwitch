@@ -563,7 +563,10 @@ public class DeviceService : IDeviceService
 
     /// <summary>
     /// Gets the mute state of the configured mute microphone, or the Windows default input.
-    /// In mute-all mode it reports the aggregate state of every active capture endpoint.
+    /// In mute-all mode it reports the aggregate state of every active capture endpoint —
+    /// from the lister cache, the cheap read the tray icon repaints on (ADR §6.4). For a
+    /// decision-grade read (toggle direction, request skipping) use
+    /// <see cref="GetMicrophoneMuteStateLive" />.
     /// </summary>
     /// <returns>Tuple with device name and mute state, null if no microphone found or state unavailable</returns>
     public (string DeviceName, bool IsMuted)? GetMicrophoneMuteState()
@@ -586,6 +589,27 @@ public class DeviceService : IDeviceService
         // suffixes removed), not the raw Windows friendly name.
         var deviceName = new DeviceInfo(result.Value.Name, deviceId ?? string.Empty, EDataFlow.eCapture, false, DateTime.UtcNow).NameClean;
         return (deviceName, result.Value.MuteState);
+    }
+
+    /// <summary>
+    /// Decision-grade mute state for the automation surfaces (IPC <c>MicrophoneStateRequest</c>,
+    /// CLI mute): in mute-all mode the aggregate is re-read live from every active capture
+    /// endpoint. The cached read the tray icon uses can lag a state change made outside the
+    /// app, and a toggle direction or a "skip the request" verdict must never trust it.
+    /// </summary>
+    /// <remarks>
+    /// Unreadable endpoints count as unmuted, the same fail-safe rule the mute-all actions
+    /// apply (ADR decision D5).
+    /// </remarks>
+    public (string DeviceName, bool IsMuted)? GetMicrophoneMuteStateLive()
+    {
+        if (!AppConfigs.Configuration.MuteAllMicrophones)
+            return GetMicrophoneMuteState(); // The single-target path already reads its endpoint live.
+
+        var endpoints = GetActiveCaptureEndpoints();
+        if (endpoints.Count == 0) return null;
+
+        return (AllMicrophonesLabel, endpoints.All(endpoint => ReadEndpointMuted(endpoint) == true));
     }
 
     /// <summary>

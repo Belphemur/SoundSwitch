@@ -44,6 +44,9 @@ public class FakeDeviceService : IDeviceService
     public (string DeviceName, bool IsMuted)? MicrophoneMuteState { get; set; }
 
     public (string DeviceName, bool IsMuted)? GetMicrophoneMuteState() => MicrophoneMuteState;
+
+    /// <summary>Decision-grade read: tests drive this directly, so it shares the display state by default.</summary>
+    public (string DeviceName, bool IsMuted)? GetMicrophoneMuteStateLive() => MicrophoneMuteState;
     public (string DeviceName, bool IsMuted)? SetMicrophoneMuteState(bool muteState) => MicrophoneMuteState;
 
     /// <summary>Per-endpoint set calls recorded for tests that drive a per-mic path (e.g. banner clicks).</summary>
