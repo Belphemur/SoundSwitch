@@ -651,6 +651,12 @@ Restore the state of the system when the application is closed.</value>
   <data name="mute.target.default" xml:space="preserve">
     <value>Windows default input</value>
   </data>
+  <data name="mute.target.all" xml:space="preserve">
+    <value>All microphones</value>
+  </data>
+  <data name="mute.target.all.tooltip" xml:space="preserve">
+    <value>The mute action applies to every connected microphone at once.</value>
+  </data>
   <data name="mute.target.unavailable" xml:space="preserve">
     <value>Selected microphone (unavailable)</value>
   </data>

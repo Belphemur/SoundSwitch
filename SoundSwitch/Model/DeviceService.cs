@@ -29,6 +29,7 @@ using SoundSwitch.Framework.Configuration;
 using SoundSwitch.Framework.DeviceCyclerManager;
 using SoundSwitch.Framework.Telemetry;
 using SoundSwitch.Framework.WinApi;
+using SoundSwitch.Localization;
 using SoundSwitch.Services;
 
 namespace SoundSwitch.Model;
@@ -44,7 +45,7 @@ public class DeviceService : IDeviceService
     private readonly ErrorEvents _errorEvents;
     private readonly IAudioDeviceLister _audioDeviceLister;
     private readonly DeviceCyclerManager _deviceCyclerManager;
-    private readonly MicrophoneMuteToggler _microphoneMuteToggler;
+    private readonly IMicrophoneMuteToggler _microphoneMuteToggler;
 
     private bool _initialized;
     private DeviceCollection<DeviceInfo> _selectedDevices;
@@ -61,12 +62,15 @@ public class DeviceService : IDeviceService
         ErrorEvents errorEvents,
         IAppSettings appSettings,
         SettingsService settingsService,
-        NotificationSettingsService notificationSettingsService)
+        NotificationSettingsService notificationSettingsService,
+        IMicrophoneMuteToggler microphoneMuteToggler = null)
     {
         _audioDeviceLister = audioDeviceLister;
         _errorEvents = errorEvents;
         _deviceCyclerManager = new DeviceCyclerManager(appSettings, this, _audioDeviceLister);
-        _microphoneMuteToggler = new MicrophoneMuteToggler(AudioSwitcher.Instance);
+        // The toggler is audio-COM machinery: default to the real one, and let tests inject a
+        // fake so the mute-all semantics run without any audio endpoint.
+        _microphoneMuteToggler = microphoneMuteToggler ?? new MicrophoneMuteToggler(AudioSwitcher.Instance);
 
         // The settings services are built before the device service (they are usable before
         // the startup sequence runs) and ask it — the reconcile owner — to react to
@@ -240,11 +244,14 @@ public class DeviceService : IDeviceService
     /// <param name="payload">The volume changed payload</param>
     private void HandleMicrophoneMuteChanged(DeviceVolumeChangedPayload payload)
     {
+        var muteAll = AppConfigs.Configuration.MuteAllMicrophones;
         var muteTargetId = GetConfiguredOrDefaultMuteDeviceId();
 
-        // The mute-state tray icon keys off the tracked microphone. Raise independently of
-        // the banner scope below so every tracked-mic transition repaints the icon.
-        if (IsTrackedMuteDevice(payload.Device.Id, muteTargetId))
+        // The mute-state tray icon keys off the tracked microphone. In mute-all mode every
+        // active capture endpoint is tracked: each event re-reads the aggregate "all muted?"
+        // state, so the icon settles on the final state after the last endpoint's event.
+        // Raise independently of the banner scope below.
+        if (muteAll || IsTrackedMuteDevice(payload.Device.Id, muteTargetId))
         {
             DefaultMicMuteChanged?.Invoke(this, new MicrophoneMuteChangedEventArgs(payload.Device.Id, payload.Device.NameClean, payload.IsMuted));
         }
@@ -397,13 +404,17 @@ public class DeviceService : IDeviceService
     #region Microphone control
 
     /// <summary>
-    /// Toggles the configured mute microphone's state, or the Windows default input.
+    /// Toggles the configured mute microphone's state, or the Windows default input. In
+    /// mute-all mode it toggles every active capture endpoint at once.
     /// </summary>
     /// <remarks>
     /// If no default microphone is found or the operation fails, the method raises the application error event and logs an error; on success it logs the new mute state.
     /// </remarks>
     public (string DeviceName, bool IsMuted)? ToggleMicrophoneMute()
     {
+        if (AppConfigs.Configuration.MuteAllMicrophones)
+            return ToggleAllMicrophonesMute();
+
         var result = _microphoneMuteToggler.ToggleMute(GetConfiguredOrDefaultMuteDeviceId());
         if (result == null)
         {
@@ -419,11 +430,113 @@ public class DeviceService : IDeviceService
     }
 
     /// <summary>
+    /// Toggles the mute-all action over every active capture endpoint (ADR
+    /// docs/design/mute-target/2026-12-06-mute-all-microphones.md §6.2).
+    /// </summary>
+    /// <remarks>
+    /// Any-hot-is-hot: a press mutes every endpoint when any of them is live, and unmutes them
+    /// all once every endpoint is muted. Each changed endpoint still fires its own
+    /// per-microphone notification through the regular volume-event path.
+    /// </remarks>
+    private (string DeviceName, bool IsMuted)? ToggleAllMicrophonesMute()
+    {
+        var endpoints = GetActiveCaptureEndpoints();
+        if (endpoints.Count == 0)
+        {
+            _errorEvents.Raise(new Exception("No mic found or unable to toggle mute state"));
+            Log.Error("No active capture endpoint found for the mute-all action");
+            return null;
+        }
+
+        return SetAllMicrophonesMuteState(endpoints.Any(endpoint => !endpoint.IsMuted));
+    }
+
+    /// <summary>
+    /// Sets the mute state of every active capture endpoint — the shared body of the mute-all
+    /// toggle and the mute-all set request (IPC <c>MuteRequest</c> / CLI parity).
+    /// </summary>
+    /// <remarks>
+    /// An endpoint that cannot be changed is logged and skipped; the action only fails when no
+    /// endpoint changed. The result name is the localized "All microphones" label and the state
+    /// is the aggregate re-read from the endpoints, never just the requested state.
+    /// </remarks>
+    private (string DeviceName, bool IsMuted)? SetAllMicrophonesMuteState(bool muteState)
+    {
+        var endpoints = GetActiveCaptureEndpoints();
+        if (endpoints.Count == 0)
+        {
+            _errorEvents.Raise(new Exception("No mic found or unable to set mute state"));
+            Log.Error("No active capture endpoint found for the mute-all action");
+            return null;
+        }
+
+        var changed = 0;
+        foreach (var endpoint in endpoints)
+        {
+            if (_microphoneMuteToggler.SetMicrophoneMuteState(endpoint.Id, muteState) != null)
+            {
+                changed++;
+            }
+            else
+            {
+                Log.Warning("Couldn't {Action} capture endpoint {DeviceName} ({DeviceId}) in the mute-all action",
+                    muteState ? "mute" : "unmute", GetMicrophoneBannerName(endpoint), endpoint.Id);
+            }
+        }
+
+        if (changed == 0)
+        {
+            _errorEvents.Raise(new Exception("No mic found or unable to set mute state"));
+            Log.Error("The mute-all action couldn't change any of the {Count} active capture endpoints", endpoints.Count);
+            return null;
+        }
+
+        if (changed < endpoints.Count)
+            Log.Warning("The mute-all action changed {Changed} of {Total} active capture endpoints", changed, endpoints.Count);
+
+        // Aggregate by re-reading: the setter results echo the request, so a partial failure must
+        // not report a "muted" verdict the endpoints didn't confirm. Unreadable endpoints count
+        // as unmuted so the verdict never claims more than what was confirmed.
+        var states = endpoints
+            .Select(endpoint => _microphoneMuteToggler.GetMuteState(endpoint.Id))
+            .Where(state => state != null)
+            .ToList();
+        var allMuted = states.Count > 0 && states.All(state => state.Value.MuteState);
+        Log.Information("The active capture endpoints are now {State}", allMuted ? "all muted" : "not all muted");
+        return (AllMicrophonesLabel, allMuted);
+    }
+
+    /// <summary>
+    /// The localized "All microphones" label reported as the device name of the mute-all
+    /// actions — CLI/IPC responses display it, and notifications key off the device name.
+    /// Read through the resource manager like every other dotted banner key.
+    /// </summary>
+    private static string AllMicrophonesLabel => SettingsStrings.ResourceManager.GetString("mute.target.all") ?? "mute.target.all";
+
+    /// <summary>
+    /// The active capture endpoints, materialized so the mute-all loops can't race a device
+    /// list refresh.
+    /// </summary>
+    private List<DeviceFullInfo> GetActiveCaptureEndpoints() =>
+        _audioDeviceLister.GetDevices(EDataFlow.eCapture, EDeviceState.Active).ToList();
+
+    /// <summary>
     /// Gets the mute state of the configured mute microphone, or the Windows default input.
+    /// In mute-all mode it reports the aggregate state of every active capture endpoint.
     /// </summary>
     /// <returns>Tuple with device name and mute state, null if no microphone found or state unavailable</returns>
     public (string DeviceName, bool IsMuted)? GetMicrophoneMuteState()
     {
+        if (AppConfigs.Configuration.MuteAllMicrophones)
+        {
+            // The tray icon re-reads this on every repaint: read the lister's cached states —
+            // the same source the banner reconcile uses — instead of a COM round-trip per endpoint.
+            var endpoints = GetActiveCaptureEndpoints();
+            if (endpoints.Count == 0) return null;
+
+            return (AllMicrophonesLabel, endpoints.All(endpoint => endpoint.IsMuted));
+        }
+
         var deviceId = GetConfiguredOrDefaultMuteDeviceId();
         var result = _microphoneMuteToggler.GetMuteState(deviceId);
         if (result == null) return null;
@@ -450,11 +563,15 @@ public class DeviceService : IDeviceService
 
     /// <summary>
     /// Sets the mute state of the configured mute microphone, or the Windows default input.
+    /// In mute-all mode it sets every active capture endpoint.
     /// </summary>
     /// <param name="muteState">The desired mute state</param>
     /// <returns>Tuple with device name and mute state, null if no default microphone found or operation failed</returns>
     public (string DeviceName, bool IsMuted)? SetMicrophoneMuteState(bool muteState)
     {
+        if (AppConfigs.Configuration.MuteAllMicrophones)
+            return SetAllMicrophonesMuteState(muteState);
+
         var result = _microphoneMuteToggler.SetConfiguredMuteState(muteState, GetConfiguredOrDefaultMuteDeviceId());
         if (result == null)
         {
