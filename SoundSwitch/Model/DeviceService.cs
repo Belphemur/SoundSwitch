@@ -519,12 +519,9 @@ public class DeviceService : IDeviceService
 
         // Aggregate by re-reading (guarded per endpoint, so one throwing lookup cannot abort the
         // verdict): the setter results echo the request, so the verdict comes from what the
-        // endpoints actually report.
-        var states = endpoints
-            .Select(ReadEndpointMuted)
-            .Where(state => state != null)
-            .ToList();
-        var allMuted = states.Count > 0 && states.All(state => state.Value);
+        // endpoints actually report. Every enumerated endpoint must confirm mute — an unreadable
+        // endpoint counts as unmuted so the verdict never claims more than what was confirmed.
+        var allMuted = endpoints.All(endpoint => ReadEndpointMuted(endpoint) == true);
         Log.Information("The active capture endpoints are now {State}", allMuted ? "all muted" : "not all muted");
         return (AllMicrophonesLabel, allMuted);
     }

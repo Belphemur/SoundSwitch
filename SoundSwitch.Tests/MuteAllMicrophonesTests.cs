@@ -228,7 +228,7 @@ public class MuteAllMicrophonesTests
         var result = deviceService.ToggleMicrophoneMute();
 
         result.Should().NotBeNull("the failing endpoint is skipped, the press still succeeds");
-        result!.Value.IsMuted.Should().BeTrue("the aggregate re-read only claims what was confirmed");
+        result!.Value.IsMuted.Should().BeFalse("the unreadable endpoint counts as unmuted: the verdict never claims more than what was confirmed");
         toggler.SetCalls.Should().BeEquivalentTo(new[] { (FirstMicId, true), (SecondMicId, true) });
         errors.Should().BeEmpty("a partial failure is logged, not raised");
     }
@@ -247,7 +247,7 @@ public class MuteAllMicrophonesTests
         var result = deviceService.ToggleMicrophoneMute();
 
         result.Should().NotBeNull("the throwing endpoint is logged and skipped, the press still succeeds");
-        result!.Value.IsMuted.Should().BeTrue("the aggregate re-read only claims what was confirmed");
+        result!.Value.IsMuted.Should().BeFalse("the unreadable endpoint counts as unmuted: the verdict never claims more than what was confirmed");
         toggler.SetCalls.Should().BeEquivalentTo(new[] { (FirstMicId, true), (SecondMicId, true) },
             "every endpoint is attempted even after one threw");
         errors.Should().BeEmpty("the press changed an endpoint, so no application error is raised");
