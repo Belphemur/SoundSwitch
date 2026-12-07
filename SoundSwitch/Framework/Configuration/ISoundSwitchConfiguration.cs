@@ -115,6 +115,13 @@ public interface ISoundSwitchConfiguration : IConfiguration
     bool LimitMuteBannersToTarget { get; set; }
 
     /// <summary>
+    /// The mute action applies to every active capture endpoint instead of the configured
+    /// target or the Windows default input. The stored <see cref="MuteRecordingDevice" /> is
+    /// kept dormant while this is set.
+    /// </summary>
+    bool MuteAllMicrophones { get; set; }
+
+    /// <summary>
     /// Unique ID assigned at installation
     /// </summary>
     Guid UniqueInstallationId { get; set; }

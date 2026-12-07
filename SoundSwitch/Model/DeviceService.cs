@@ -78,6 +78,13 @@ public class DeviceService : IDeviceService
             MuteTargetChanged?.Invoke(this, EventArgs.Empty);
         };
         settingsService.LimitMuteBannersToTargetChanged += (_, _) => RefreshMicrophoneMuteBanners();
+        // Mute-all widens the tracked set to every active capture endpoint: the banner scope
+        // changes (reconcile) and the mute-state tray icon must re-read its aggregate state.
+        settingsService.MuteAllMicrophonesChanged += (_, _) =>
+        {
+            RefreshMicrophoneMuteBanners();
+            MuteTargetChanged?.Invoke(this, EventArgs.Empty);
+        };
         notificationSettingsService.MuteBannerReconciliationRequested += (_, _) => RefreshMicrophoneMuteBanners();
     }
 
