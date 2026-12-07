@@ -133,6 +133,7 @@ param(
     [switch]$OpenSettings,
     [string]$Tab,
     [string]$MuteTarget,
+    [switch]$MuteTargetItems,
     [string]$Click,
     [string]$Screenshot,
     [string]$OutputDirectory,
@@ -962,6 +963,70 @@ function Confirm-SoundSwitchDialog {
     throw "$Description '$($dialog.Title)' opened a second prompt; it was closed with WM_CLOSE."
 }
 
+function Find-SoundSwitchMuteTargetCombo {
+    <#
+        Finds the "Mute microphone" combo box (muteTargetComboBox) in the Settings
+        window, selecting each tab until it is discoverable (it lives on the
+        Recording tab, which is only materialized when selected).
+    #>
+    param(
+        [Parameter(Mandatory = $true)]
+        [System.Windows.Automation.AutomationElement]$Window
+    )
+
+    $comboCondition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'muteTargetComboBox')
+
+    $combo = $Window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $comboCondition)
+    if ($null -eq $combo) {
+        # The combo lives on the Recording tab: select each tab until it shows up.
+        $tabCondition = [System.Windows.Automation.PropertyCondition]::new(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::TabItem)
+        foreach ($tab in $Window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $tabCondition)) {
+            $selection = $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+            $selection.Select()
+            Start-Sleep -Milliseconds 150
+            $combo = $Window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $comboCondition)
+            if ($null -ne $combo) {
+                break
+            }
+        }
+    }
+
+    if ($null -eq $combo) {
+        throw "The 'Mute microphone' combo box (muteTargetComboBox) was not found in the Settings window."
+    }
+
+    return $combo
+}
+
+function Get-SoundSwitchMuteTargetComboItems {
+    <#
+        Waits for the expanded combo's list items. Empty when the list never opened.
+    #>
+    param(
+        [Parameter(Mandatory = $true)]
+        [System.Windows.Automation.AutomationElement]$Combo,
+
+        [int]$TimeoutSeconds = 30
+    )
+
+    $itemCondition = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::ListItem)
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $items = @()
+    while ((Get-Date) -lt $deadline) {
+        $items = @($Combo.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition))
+        if ($items.Count -gt 0) { break }
+        Start-Sleep -Milliseconds 100
+    }
+
+    return $items
+}
+
 function Set-SoundSwitchMuteTarget {
     <#
         Selects an entry in the "Mute microphone" combo box on the Recording tab
@@ -988,44 +1053,12 @@ function Set-SoundSwitchMuteTarget {
         throw 'Could not attach UI Automation to the Settings window.'
     }
 
-    $comboCondition = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'muteTargetComboBox')
-
-    $combo = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $comboCondition)
-    if ($null -eq $combo) {
-        # The combo lives on the Recording tab: select each tab until it shows up.
-        $tabCondition = [System.Windows.Automation.PropertyCondition]::new(
-            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-            [System.Windows.Automation.ControlType]::TabItem)
-        foreach ($tab in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $tabCondition)) {
-            $selection = $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
-            $selection.Select()
-            Start-Sleep -Milliseconds 150
-            $combo = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $comboCondition)
-            if ($null -ne $combo) {
-                break
-            }
-        }
-    }
-
-    if ($null -eq $combo) {
-        throw "The 'Mute microphone' combo box (muteTargetComboBox) was not found in the Settings window."
-    }
+    $combo = Find-SoundSwitchMuteTargetCombo -Window $window
 
     $expand = $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $expand.Expand()
 
-    $itemCondition = [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-        [System.Windows.Automation.ControlType]::ListItem)
-
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-    $items = @()
-    while ((Get-Date) -lt $deadline) {
-        $items = @($combo.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition))
-        if ($items.Count -gt 0) { break }
-        Start-Sleep -Milliseconds 100
-    }
+    $items = @(Get-SoundSwitchMuteTargetComboItems -Combo $combo -TimeoutSeconds $TimeoutSeconds)
 
     if ($items.Count -eq 0) {
         $expand.Collapse()
@@ -1056,6 +1089,43 @@ function Set-SoundSwitchMuteTarget {
     try { $expand.Collapse() } catch { }
 
     return $chosen.Current.Name
+}
+
+function Get-SoundSwitchMuteTargetItems {
+    <#
+        Lists the entries of the "Mute microphone" combo box on the Recording tab:
+        the pseudo entries ("Windows default input", "All microphones") plus one
+        entry per capture device. Read-only: the current selection is untouched.
+    #>
+    param(
+        [Parameter(Mandatory = $true)]
+        [IntPtr]$WindowHandle,
+
+        [int]$TimeoutSeconds = 30
+    )
+
+    Add-Type -AssemblyName UIAutomationClient
+    Add-Type -AssemblyName UIAutomationTypes
+
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($WindowHandle)
+    if ($null -eq $window) {
+        throw 'Could not attach UI Automation to the Settings window.'
+    }
+
+    $combo = Find-SoundSwitchMuteTargetCombo -Window $window
+
+    $expand = $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $expand.Expand()
+
+    $items = @(Get-SoundSwitchMuteTargetComboItems -Combo $combo -TimeoutSeconds $TimeoutSeconds)
+
+    try { $expand.Collapse() } catch { }
+
+    if ($items.Count -eq 0) {
+        throw "The 'Mute microphone' list did not open."
+    }
+
+    return @($items | ForEach-Object { $_.Current.Name })
 }
 
 function Save-SoundSwitchScreenshot {
@@ -1197,7 +1267,7 @@ function Wait-SoundSwitchNewWindow {
 
 $Script:IsDotSourced = $MyInvocation.InvocationName -ne $MyInvocation.MyCommand.Name -and
     $MyInvocation.InvocationName -notmatch '\\'
-$hasAction = $Start -or $Stop -or $Cli -or $OpenSettings -or $Tab -or $MuteTarget -or $Click -or $Screenshot -or $ListWindows -or $Status
+$hasAction = $Start -or $Stop -or $Cli -or $OpenSettings -or $Tab -or $MuteTarget -or $MuteTargetItems -or $Click -or $Screenshot -or $ListWindows -or $Status
 
 if ($Script:IsDotSourced -and -not $hasAction) {
     # Library mode: expose the functions for interactive control. Nothing to run.
@@ -1269,7 +1339,7 @@ if ($Start) {
 
 # Actions below need a live instance; -Cli and window actions imply a launch when
 # none is running (unless -NoLaunch).
-$needsInstance = $Cli -or $OpenSettings -or $Tab -or $MuteTarget -or $Click -or $Screenshot -or $ListWindows
+$needsInstance = $Cli -or $OpenSettings -or $Tab -or $MuteTarget -or $MuteTargetItems -or $Click -or $Screenshot -or $ListWindows
 $launchedThisRun = $false
 if ($needsInstance) {
     $existing = @(Get-SoundSwitchProcess)
@@ -1315,7 +1385,7 @@ try {
 
     # Settings flow: open, select tab, optionally click a button, optionally capture.
     $settings = $null
-    if ($OpenSettings -or $Tab -or $MuteTarget -or $Click -or $Screenshot) {
+    if ($OpenSettings -or $Tab -or $MuteTarget -or $MuteTargetItems -or $Click -or $Screenshot) {
         Write-Host 'Opening Settings...' -ForegroundColor Cyan
         $settings = Open-SoundSwitchSettings -CliExe $cliExe.FullName -ProcessId $process.Id -TimeoutSeconds $TimeoutSeconds
     }
@@ -1330,6 +1400,17 @@ try {
     if ($MuteTarget -and $settings) {
         $selected = Set-SoundSwitchMuteTarget -WindowHandle $settings.Handle -Target $MuteTarget -TimeoutSeconds $TimeoutSeconds
         Write-Host "Mute microphone set to '$selected'." -ForegroundColor Green
+    }
+
+    if ($MuteTargetItems -and $settings) {
+        # Labels on the output stream (one per line); progress lines above went to the host
+        # stream, so a caller capturing the output only ever sees the labels.
+        $items = @(Get-SoundSwitchMuteTargetItems -WindowHandle $settings.Handle -TimeoutSeconds $TimeoutSeconds)
+        $items | Write-Output
+        if (-not $KeepRunning -and -not $KeepOpen) {
+            [SoundSwitch.AppControl.Native]::PostMessage($settings.Handle, $Script:WmClose, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        }
+        return
     }
 
     # Snapshot the open windows BEFORE any click so the dialog the button opens can

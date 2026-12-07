@@ -17,9 +17,12 @@
          flips the state on it.
       5. Switches the target back to "Windows default input" and verifies the CLI
          reports the Windows default input again and the stored target is cleared.
-      6. Selects the "All microphones" entry, verifies the flag is persisted, the
-         CLI reports the all-microphones aggregate state, and toggling flips that
-         aggregate; then returns to the default input and verifies the flag cleared.
+      6. Snapshots each microphone's mute state (single-device mode), selects the
+         "All microphones" entry, verifies the flag is persisted, the CLI reports
+         the all-microphones aggregate state, and toggling flips that aggregate;
+         then returns to the default input and verifies the flag cleared. The
+         finally restores each microphone's snapshotted mute state — two toggles
+         do not restore mixed starting states on their own.
       7. Simulates a target that is unavailable (a device snapshot that matches no
          connected endpoint), restarts the app, and verifies the mute action falls
          back to the Windows default input while the selection is still kept in the
@@ -244,6 +247,10 @@ if (-not $cliExe) { throw 'SoundSwitch.CLI.exe not found. Build first or drop -N
 
 $cli = $cliExe.FullName
 $launched = $false
+# Per-device mute states captured before the all-microphones section: its toggles flatten
+# every microphone to one state, so the finally restores each device's original state.
+# The config-file restore alone cannot bring per-device mute states back.
+$muteSnapshot = @()
 
 try {
     # --- Start / attach -------------------------------------------------------------
@@ -335,6 +342,29 @@ try {
     Write-Host "  Default input: $($default.Name)"
     Assert-True -Condition ($default.Name.Length -gt 0) -Message 'The mute command reports the Windows default input again'
 
+    # --- Snapshot per-device mute states ---------------------------------------------
+
+    # The all-microphones toggles below flatten every microphone to the same state; capture
+    # each device's current mute state (in single-device mode) so the finally can restore it
+    # even when the section fails part-way through.
+    Write-Host ''
+    Write-Host 'Snapshotting per-device mute states' -ForegroundColor Cyan
+    $comboEntries = @(& $ControlScript -MuteTargetItems -NoBuild -NoLaunch -TimeoutSeconds $TimeoutSeconds)
+    $deviceEntries = @($comboEntries | Where-Object { $_ -and $_ -notin @('Windows default input', 'All microphones') })
+    foreach ($device in $deviceEntries) {
+        & $ControlScript -MuteTarget $device -NoBuild -NoLaunch -TimeoutSeconds $TimeoutSeconds
+        if ($LASTEXITCODE -ne 0) { continue }
+        $deviceState = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute')
+        if ($deviceState.Name -ne $device) {
+            # An unavailable target falls back to the default input; it has no state of its
+            # own to snapshot or restore.
+            Write-Host "  Skipping unavailable target: $device" -ForegroundColor DarkGray
+            continue
+        }
+        $muteSnapshot += [pscustomobject]@{ Device = $device; IsMuted = $deviceState.IsMuted }
+    }
+    Write-Host "  Snapshotted $($muteSnapshot.Count) microphone(s)."
+
     # --- Mute all microphones --------------------------------------------------------
 
     Write-Host ''
@@ -412,6 +442,34 @@ try {
     }
 }
 finally {
+    # --- Restore the per-device mute states ------------------------------------------
+
+    # The all-microphones toggles flatten per-device states; restoring the configuration
+    # file does not bring them back. Guarded: a restore failure must not mask the primary
+    # result, so each step is isolated and only warns.
+    if ($muteSnapshot.Count -gt 0) {
+        Write-Host 'Restoring per-device mute states...' -ForegroundColor DarkGray
+        foreach ($entry in @($muteSnapshot)) {
+            try {
+                & $ControlScript -MuteTarget $entry.Device -NoBuild -NoLaunch -TimeoutSeconds $TimeoutSeconds *> $null
+                if ($LASTEXITCODE -ne 0) { continue }
+                $targetLiteral = if ($entry.IsMuted) { 'true' } else { 'false' }
+                $null = Invoke-Cli -CliExe $cli -Command "mute --state $targetLiteral"
+            }
+            catch {
+                Write-Warning "Could not restore the mute state of '$($entry.Device)'."
+            }
+        }
+
+        # Leave the target where the completed section would have left it.
+        try {
+            & $ControlScript -MuteTarget 'Windows default input' -NoBuild -NoLaunch -TimeoutSeconds $TimeoutSeconds *> $null
+        }
+        catch {
+            Write-Warning "Could not return the mute target to the Windows default input."
+        }
+    }
+
     # --- Restore configuration ------------------------------------------------------
 
     if ($hadConfig -and (Test-Path $BackupPath)) {
