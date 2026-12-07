@@ -23,12 +23,12 @@ Check the boxes next to the devices you want to include in the rotation. Devices
 The **Mute microphone** dropdown at the bottom of the tab chooses which input the **Toggle mute** hotkey (and the tray/CLI mute action) controls:
 
 - **Windows default input** — Mutes the Windows default communication input (default).
-- **All microphones** — Mutes every connected microphone at once. One press mutes them all as soon as any of them is live; the next press unmutes them all once every microphone was muted. Each microphone still gets its own notification, so you can see at a glance which ones went quiet.
+- **All microphones** — Applies the mute to every connected microphone at once. One press mutes them all as soon as any of them is live; the next press unmutes them all once every microphone was muted. Each microphone still gets its own notification, so you can see at a glance which ones went quiet. A microphone that cannot be muted is logged and skipped — the others are still muted.
 - **A specific device** — Mutes exactly the chosen input, even a virtual input such as NVIDIA Broadcast or a virtual cable, whether or not it is part of the switching rotation.
 
-**All microphones** is the safest choice when your apps pick their own device — Discord and Teams can capture a different microphone than the Windows default, which is why a single-device mute sometimes leaves you audible even though SoundSwitch reported the mute.
+**All microphones** is the safest choice when your apps pick their own device — Discord and Teams can capture a different microphone than the Windows default, which is why a single-device mute sometimes leaves you audible even though SoundSwitch reported the mute. Like any Windows endpoint mute, this mutes the microphone inputs; an application that captures a device in exclusive mode can bypass endpoint mute, so treat it as the strongest mute Windows offers rather than a guaranteed input cutoff.
 
-Selecting another entry later switches back to single-device behaviour. If you had picked a specific microphone before choosing **All microphones**, that selection is remembered and restored when you switch back.
+Choosing **All microphones** keeps a previously selected device stored in the configuration, but nothing is restored automatically: picking another entry — including **Windows default input** — replaces or clears that stored selection, so to go back to a specific microphone you pick it from the list again.
 
 SoundSwitch remembers your choice and will do its best to find the microphone again if it disappears. While it is unavailable, the mute hotkey uses the Windows default input.
 
@@ -41,7 +41,7 @@ Microphone mute notifications are configured on the **Notifications** tab. The *
 - **Checked (default)** — A banner appears only for the microphone selected in **Mute microphone**. Mute changes on your other microphones stay silent.
 - **Unchecked** — A banner appears for every microphone mute change.
 
-This option only limits **banners**. If you use a Windows toast or a sound for microphone mute notifications, every microphone keeps notifying you. It also does not apply while **All microphones** is selected in **Mute microphone** — since the mute action then covers every microphone, each one gets its banner.
+This option only limits **banners**, and banners only appear while the microphone mute notification is set to **Banner** (see [Notifications](notifications.md)). If you use a Windows toast or a sound for microphone mute notifications, every microphone keeps notifying you regardless. The limit also does not apply while **All microphones** is selected in **Mute microphone**: since the mute action then covers every microphone, each one gets its own banner.
 
 See [Notifications](notifications.md) for the Microphone On/Off notification styles.
 
@@ -50,7 +50,7 @@ See [Notifications](notifications.md) for the Microphone On/Off notification sty
 At the bottom of the tab, you have two independent hotkey controls:
 
 - **Switch device** — Sets the hotkey for cycling through your selected recording devices (the default is `Ctrl + Alt + F7`).
-- **Toggle mute** — Sets a separate hotkey to instantly mute or unmute the microphone chosen in **Mute microphone** above (the default is `Ctrl + Alt + M`). With the default target, this is the Windows default communication microphone; with **All microphones**, the hotkey silences every connected microphone at once.
+- **Toggle mute** — Sets a separate hotkey to instantly mute or unmute the microphone chosen in **Mute microphone** above (the default is `Ctrl + Alt + M`). With the default target, this is the Windows default communication microphone; with **All microphones**, the hotkey mutes every connected microphone at once.
 - **Hotkey enabled** — Each hotkey has its own checkbox. Check it to activate the shortcut, or uncheck it to disable it.
 
 To set a hotkey, click the corresponding input field and press the desired key combination. SoundSwitch will register the shortcut immediately.
