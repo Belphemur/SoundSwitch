@@ -22,7 +22,9 @@
          the all-microphones aggregate state, and toggling flips that aggregate;
          then returns to the default input and verifies the flag cleared. The
          finally restores each microphone's snapshotted mute state — two toggles
-         do not restore mixed starting states on their own.
+         do not restore mixed starting states on their own. If two active
+         microphones share the same visible label, the section is skipped with a
+         warning: label-based target selection would be ambiguous.
       7. Simulates a target that is unavailable (a device snapshot that matches no
          connected endpoint), restarts the app, and verifies the mute action falls
          back to the Windows default input while the selection is still kept in the
@@ -351,50 +353,66 @@ try {
     Write-Host 'Snapshotting per-device mute states' -ForegroundColor Cyan
     $comboEntries = @(& $ControlScript -MuteTargetItems -NoBuild -NoLaunch -TimeoutSeconds $TimeoutSeconds)
     $deviceEntries = @($comboEntries | Where-Object { $_ -and $_ -notin @('Windows default input', 'All microphones') })
-    foreach ($device in $deviceEntries) {
-        & $ControlScript -MuteTarget $device -NoBuild -NoLaunch -TimeoutSeconds $TimeoutSeconds
-        if ($LASTEXITCODE -ne 0) { continue }
-        $deviceState = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute')
-        if ($deviceState.Name -ne $device) {
-            # An unavailable target falls back to the default input; it has no state of its
-            # own to snapshot or restore.
-            Write-Host "  Skipping unavailable target: $device" -ForegroundColor DarkGray
-            continue
-        }
-        $muteSnapshot += [pscustomobject]@{ Device = $device; IsMuted = $deviceState.IsMuted }
+
+    # Two active capture endpoints can share the same visible label, and the mute target is
+    # selected by label: with duplicates the snapshot would record one microphone twice and
+    # the restore would leave its twin untouched. Stop before changing anything in that
+    # case; unique labels continue through the existing path. (Endpoint-ID-based snapshot
+    # and restore would lift the limitation but needs a new selection surface.)
+    $duplicateLabels = @($deviceEntries | Group-Object | Where-Object Count -gt 1 | ForEach-Object Name)
+    $labelsAreUnique = $duplicateLabels.Count -eq 0
+    if (-not $labelsAreUnique) {
+        Write-Warning "Skipping the all-microphones section: duplicate microphone labels ($($duplicateLabels -join ', ')) make the label-based snapshot and restore ambiguous."
     }
-    Write-Host "  Snapshotted $($muteSnapshot.Count) microphone(s)."
+
+    if ($labelsAreUnique) {
+        foreach ($device in $deviceEntries) {
+            & $ControlScript -MuteTarget $device -NoBuild -NoLaunch -TimeoutSeconds $TimeoutSeconds
+            if ($LASTEXITCODE -ne 0) { continue }
+            $deviceState = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute')
+            if ($deviceState.Name -ne $device) {
+                # An unavailable target falls back to the default input; it has no state of its
+                # own to snapshot or restore.
+                Write-Host "  Skipping unavailable target: $device" -ForegroundColor DarkGray
+                continue
+            }
+            $muteSnapshot += [pscustomobject]@{ Device = $device; IsMuted = $deviceState.IsMuted }
+        }
+        Write-Host "  Snapshotted $($muteSnapshot.Count) microphone(s)."
+    }
 
     # --- Mute all microphones --------------------------------------------------------
 
-    Write-Host ''
-    Write-Host 'Mute-all microphones mode' -ForegroundColor Cyan
-    & $ControlScript -MuteTarget 'All microphones' -NoBuild -TimeoutSeconds $TimeoutSeconds
-    if ($LASTEXITCODE -ne 0) { throw 'Selecting the all-microphones entry failed.' }
+    if ($labelsAreUnique) {
+        Write-Host ''
+        Write-Host 'Mute-all microphones mode' -ForegroundColor Cyan
+        & $ControlScript -MuteTarget 'All microphones' -NoBuild -TimeoutSeconds $TimeoutSeconds
+        if ($LASTEXITCODE -ne 0) { throw 'Selecting the all-microphones entry failed.' }
 
-    $configAll = Read-Config
-    Assert-True -Condition ($configAll.PSObject.Properties.Name -contains 'MuteAllMicrophones') -Message 'The mute-all flag is persisted'
-    if (-not ($configAll.PSObject.Properties.Name -contains 'MuteAllMicrophones')) {
-        throw 'Cannot continue: the mute-all flag was not persisted.'
+        $configAll = Read-Config
+        Assert-True -Condition ($configAll.PSObject.Properties.Name -contains 'MuteAllMicrophones') -Message 'The mute-all flag is persisted'
+        if (-not ($configAll.PSObject.Properties.Name -contains 'MuteAllMicrophones')) {
+            throw 'Cannot continue: the mute-all flag was not persisted.'
+        }
+        Assert-True -Condition ($configAll.MuteAllMicrophones) -Message 'Selecting All microphones turns the flag on'
+
+        $allReport = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute')
+        Assert-Equal -Expected 'All microphones' -Actual $allReport.Name -Message 'The mute command reports the all-microphones mode'
+
+        $allToggled = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute -t')
+        Assert-True -Condition ($allToggled.IsMuted -ne $allReport.IsMuted) -Message 'Toggling flips the aggregate all-microphones state'
+        Assert-Equal -Expected 'All microphones' -Actual $allToggled.Name -Message 'Toggling stays in the all-microphones mode'
+
+        $allRestored = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute -t')
+        Assert-Equal -Expected $allReport.IsMuted -Actual $allRestored.IsMuted -Message 'Toggling back restores the aggregate state'
+
+        # Back to the default input: the flag clears and no target stays stored.
+        & $ControlScript -MuteTarget 'Windows default input' -NoBuild -TimeoutSeconds $TimeoutSeconds
+        if ($LASTEXITCODE -ne 0) { throw 'Selecting the default input failed.' }
+        $configAfterAll = Read-Config
+        Assert-True -Condition (-not $configAfterAll.MuteAllMicrophones) -Message 'Choosing the default input clears the mute-all flag'
+        Assert-True -Condition (-not (Test-ConfigHasTarget $configAfterAll)) -Message 'The default input keeps the stored target cleared'
     }
-    Assert-True -Condition ($configAll.MuteAllMicrophones) -Message 'Selecting All microphones turns the flag on'
-
-    $allReport = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute')
-    Assert-Equal -Expected 'All microphones' -Actual $allReport.Name -Message 'The mute command reports the all-microphones mode'
-
-    $allToggled = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute -t')
-    Assert-True -Condition ($allToggled.IsMuted -ne $allReport.IsMuted) -Message 'Toggling flips the aggregate all-microphones state'
-    Assert-Equal -Expected 'All microphones' -Actual $allToggled.Name -Message 'Toggling stays in the all-microphones mode'
-
-    $allRestored = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute -t')
-    Assert-Equal -Expected $allReport.IsMuted -Actual $allRestored.IsMuted -Message 'Toggling back restores the aggregate state'
-
-    # Back to the default input: the flag clears and no target stays stored.
-    & $ControlScript -MuteTarget 'Windows default input' -NoBuild -TimeoutSeconds $TimeoutSeconds
-    if ($LASTEXITCODE -ne 0) { throw 'Selecting the default input failed.' }
-    $configAfterAll = Read-Config
-    Assert-True -Condition (-not $configAfterAll.MuteAllMicrophones) -Message 'Choosing the default input clears the mute-all flag'
-    Assert-True -Condition (-not (Test-ConfigHasTarget $configAfterAll)) -Message 'The default input keeps the stored target cleared'
 
     # --- Unavailable target falls back but keeps the selection ----------------------
 
