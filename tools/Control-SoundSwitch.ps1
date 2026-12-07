@@ -1313,7 +1313,11 @@ if (-not $NoBuild) {
     Write-Host 'Building the application and CLI...' -ForegroundColor Cyan
     $projects = @('SoundSwitch\SoundSwitch.csproj', 'SoundSwitch.CLI\SoundSwitch.CLI.csproj')
     foreach ($project in $projects) {
-        & dotnet build (Join-Path $RepoRoot $project) -c $Configuration --nologo -v minimal
+        # Native-command output lands on the success stream and would leak into callers that
+        # capture this script's output (e.g. the -MuteTargetItems labels-only contract).
+        # Capture it and re-emit on the host stream, keeping the exit-code failure check.
+        $buildOutput = & dotnet build (Join-Path $RepoRoot $project) -c $Configuration --nologo -v minimal 2>&1
+        $buildOutput | ForEach-Object { Write-Host $_ }
         if ($LASTEXITCODE -ne 0) {
             throw "dotnet build failed for '$project'."
         }
