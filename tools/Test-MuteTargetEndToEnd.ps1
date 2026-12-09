@@ -277,12 +277,13 @@ function Invoke-MicrophoneControl {
 }
 
 # Every active capture endpoint with its endpoint ID and current mute state — the same set the
-# all-microphones toggle acts on. Endpoints without a usable volume control are skipped: they
-# have no state to restore.
+# all-microphones toggle acts on. An endpoint whose state cannot be read keeps IsMuted = $null so
+# the caller can refuse a partial snapshot instead of restoring only the readable endpoints.
 function Get-EndpointMuteStates {
-    $states = @(Invoke-MicrophoneControl -Arguments @('list') | Where-Object { $_ -and ($null -ne $_.isMuted) })
+    $states = @(Invoke-MicrophoneControl -Arguments @('list') | Where-Object { $_ })
     foreach ($state in $states) {
-        [pscustomobject]@{ Id = $state.id; Name = $state.name; IsMuted = [bool]$state.isMuted }
+        $isMuted = if ($null -eq $state.isMuted) { $null } else { [bool]$state.isMuted }
+        [pscustomobject]@{ Id = $state.id; Name = $state.name; IsMuted = $isMuted; Error = $state.error }
     }
 }
 
@@ -390,6 +391,14 @@ try {
     Write-Host ''
     Write-Host 'Snapshotting per-device mute states' -ForegroundColor Cyan
     $muteSnapshot = @(Get-EndpointMuteStates)
+    # The all-microphones toggle writes EVERY active endpoint, so a partial snapshot would leave an
+    # endpoint changed with no recorded state to restore (and the aggregate assertions could still
+    # pass). Abort before the first toggle when any starting state is unknown.
+    $unknownStates = @($muteSnapshot | Where-Object { $null -eq $_.IsMuted })
+    if ($unknownStates.Count -gt 0) {
+        $unknown = ($unknownStates | ForEach-Object { "'$($_.Name)' ($($_.Error))" }) -join ', '
+        throw "Refusing to run the all-microphones section: the starting mute state of $unknown could not be read, so it could not be restored."
+    }
     if ($muteSnapshot.Count -eq 0) {
         throw 'No active capture endpoint could be snapshotted; refusing to run the all-microphones section.'
     }
