@@ -103,7 +103,10 @@ public class SoundSwitchApplicationContext : ApplicationContext
                 {
                     var stateResponse = await Task.Run(() =>
                     {
-                        var result = _deviceService.GetMicrophoneMuteState();
+                        // Decision-grade read: the CLI's toggle direction and request skipping
+                        // must judge the live endpoint states, not the cached aggregate the
+                        // tray icon renders from.
+                        var result = _deviceService.GetMicrophoneMuteStateLive();
                         if (result == null) return null;
 
                         return new MicrophoneStateResponse

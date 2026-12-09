@@ -83,6 +83,18 @@ public class SettingsService : IAppSettings
         }
     }
 
+    public bool MuteAllMicrophones
+    {
+        get => AppConfigs.Configuration.MuteAllMicrophones;
+        set
+        {
+            if (AppConfigs.Configuration.MuteAllMicrophones == value) return;
+            AppConfigs.Configuration.MuteAllMicrophones = value;
+            AppConfigs.Configuration.Save();
+            MuteAllMicrophonesChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     public IconDoubleClick IconDoubleClick
     {
         get => AppConfigs.Configuration.IconDoubleClick;
@@ -240,6 +252,13 @@ public class SettingsService : IAppSettings
     ///     the persistent mute banners.
     /// </summary>
     internal event EventHandler LimitMuteBannersToTargetChanged;
+
+    /// <summary>
+    ///     The mute-all-microphones mode changed. The device service reacts by reconciling
+    ///     the persistent mute banners and notifying the mute-target followers (the tracked
+    ///     microphone set widens to every active capture endpoint).
+    /// </summary>
+    internal event EventHandler MuteAllMicrophonesChanged;
 
     /// <summary>
     ///     Creates and schedules the update checker. Called at the exact

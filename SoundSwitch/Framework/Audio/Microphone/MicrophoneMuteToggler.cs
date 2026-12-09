@@ -12,7 +12,7 @@ namespace SoundSwitch.Framework.Audio.Microphone;
 /// <summary>
 /// Provides functionality to toggle microphone mute state
 /// </summary>
-public class MicrophoneMuteToggler
+public class MicrophoneMuteToggler : IMicrophoneMuteToggler
 {
     private readonly AudioSwitcher _switcher;
 

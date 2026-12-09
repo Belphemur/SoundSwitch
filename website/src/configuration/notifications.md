@@ -54,7 +54,7 @@ When using banner notifications, you can customize their appearance and behavior
 - **Display Info** — How much detail to show on the banner: **Full Display** (device name and icon), **Name Only**, or **Icon Only**.
 - **Background color** — Opens a color picker and sets the banner's background color. The button shows the color currently in use.
 - **Scale** — Scales the banner between **50%** and **200%** (default 100%), so it stays readable on high-DPI displays.
-- **Show mute banners only for selected input** — When checked (default), mute banners appear only for the microphone selected in **Mute microphone** on the Recording tab. Uncheck it to show a banner for every microphone's mute changes.
+- **Show mute banners only for selected input** — When checked (default), mute banners appear only for the microphone selected in **Mute microphone** on the Recording tab. Uncheck it to show a banner for every microphone's mute changes. While **All microphones** is selected on the Recording tab, every microphone gets its banner regardless of this option.
 
 Changing **Style**, **Display Info**, **Opacity**, **Background color**, or **Scale** refreshes banners that are already on screen, including persistent microphone banners, without restarting their timers. **On-screen time** applies to subsequent fading notifications.
 
@@ -77,7 +77,7 @@ Microphone banners use the global banner settings for style, opacity, scale, and
 placement. Fading uses the configured **On-screen time**; Persistent remains visible
 until the microphone changes state or leaves scope.
 
-The mute action targets the microphone chosen with **Mute microphone** on the [Recording](recording.md) tab. Only mute banners follow that choice; Windows toasts and sounds still report every microphone.
+The mute action targets the microphone chosen with **Mute microphone** on the [Recording](recording.md) tab, or every connected microphone when **All microphones** is selected there. Only mute banners follow the single-microphone choice; Windows toasts and sounds always report every microphone, and in the all-microphones mode each microphone keeps its own banner.
 
 ## Position
 
