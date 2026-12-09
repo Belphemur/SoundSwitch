@@ -11,6 +11,8 @@ In this case, the issue was caused by a different audio device being set as the 
 
 ::: tip Pick the microphone explicitly
 Instead of relying on the Windows default communication device, choose the exact input in **Settings → Recording → Mute microphone**. SoundSwitch then keeps muting that device even if Windows changes its default.
+
+If your apps each capture a different microphone, choose **All microphones** there instead: one press of the mute hotkey mutes every connected input, so an app that picked its own device is covered too.
 :::
 
 ## How to fix it
