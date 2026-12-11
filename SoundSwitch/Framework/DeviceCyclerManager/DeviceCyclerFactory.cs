@@ -12,17 +12,22 @@
 * GNU General Public License for more details.
 ********************************************************************/
 
+using SoundSwitch.Framework.Audio;
 using SoundSwitch.Framework.DeviceCyclerManager.DeviceCycler;
 using SoundSwitch.Framework.Factory;
+using SoundSwitch.Model;
 
 namespace SoundSwitch.Framework.DeviceCyclerManager;
 
-public class DeviceCyclerFactory() : AbstractFactory<DeviceCyclerType, IDeviceCycler>(AllCycler)
+public class DeviceCyclerFactory(IAppSettings appSettings, IDeviceService deviceService, IAudioDeviceLister audioDeviceLister) : AbstractFactory<DeviceCyclerType, IDeviceCycler>(AllCycler(appSettings, deviceService, audioDeviceLister))
 {
-    private static readonly IEnumImplList<DeviceCyclerType, IDeviceCycler> AllCycler = new EnumImplList
-        <DeviceCyclerType, IDeviceCycler>
+    private static IEnumImplList<DeviceCyclerType, IDeviceCycler> AllCycler(IAppSettings appSettings, IDeviceService deviceService, IAudioDeviceLister audioDeviceLister)
+    {
+        var deviceUsability = new DeviceUsability(audioDeviceLister);
+        return new EnumImplList<DeviceCyclerType, IDeviceCycler>
         {
-            new DeviceCyclerAvailable(),
-            new DeviceCyclerAll()
+            new DeviceCyclerAvailable(appSettings, deviceService, deviceUsability),
+            new DeviceCyclerAll(appSettings, audioDeviceLister, deviceUsability)
         };
+    }
 }

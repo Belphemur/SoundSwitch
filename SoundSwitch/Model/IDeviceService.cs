@@ -53,12 +53,38 @@ public interface IDeviceService
     /// </summary>
     event EventHandler<DeviceDefaultChangedEvent> DefaultDeviceChanged;
 
+    /// <summary>
+    /// The mute state of the tracked microphone (configured mute device, else the
+    /// default communication input) changed.
+    /// </summary>
+    event EventHandler<MicrophoneMuteChangedEventArgs> DefaultMicMuteChanged;
+
+    /// <summary>
+    /// The microphone the mute actions target changed: the configured mute device was
+    /// edited, or a device arrival/removal re-resolved the stored target.
+    /// </summary>
+    event EventHandler MuteTargetChanged;
+
     bool SelectDevice(DeviceFullInfo device);
     bool UnselectDevice(DeviceFullInfo device);
     bool SetActiveDevice(DeviceInfo device);
     bool CycleActiveDevice(EDataFlow type);
     (string DeviceName, bool IsMuted)? ToggleMicrophoneMute();
+
+    /// <summary>
+    /// The display-grade mute state of the tracked microphone: the configured mute device, else
+    /// the default communication input — in mute-all mode the aggregate of the lister's cached
+    /// endpoint states (the cheap read the tray icon repaints on).
+    /// </summary>
     (string DeviceName, bool IsMuted)? GetMicrophoneMuteState();
+
+    /// <summary>
+    /// The decision-grade mute state for automation surfaces (IPC <c>MicrophoneStateRequest</c>,
+    /// CLI mute): in mute-all mode the aggregate is re-read live from every active capture
+    /// endpoint, because a cached verdict can lag a state change made outside the app.
+    /// </summary>
+    (string DeviceName, bool IsMuted)? GetMicrophoneMuteStateLive();
+
     (string DeviceName, bool IsMuted)? SetMicrophoneMuteState(bool muteState);
     (string DeviceName, bool IsMuted)? SetMicrophoneMuteState(string deviceId, bool muteState);
 }

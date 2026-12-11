@@ -15,6 +15,7 @@
 
 using System;
 using System.Drawing;
+
 using SoundSwitch.Framework.Audio;
 using SoundSwitch.Framework.Banner;
 using SoundSwitch.Framework.Banner.BannerDisplayInfo;
@@ -27,22 +28,47 @@ using SoundSwitch.UI.Component;
 
 namespace SoundSwitch.Model;
 
-public partial class AppModel
+/// <summary>
+///     Notification and banner display settings: a thin façade over
+///     <see cref="AppConfigs.Configuration" /> (the single settings store) plus the
+///     cached custom-notification sound. Extracted from the
+///     AppModel.NotificationSettings partial.
+/// </summary>
+public class NotificationSettingsService : INotificationSettings
 {
     /// <summary>
-    /// Smallest banner scale, in percent, the UI offers.
+    ///     Smallest banner scale, in percent, the UI offers.
     /// </summary>
     public const int BannerScaleMinimum = BannerAppearance.MinScalePercentage;
 
     /// <summary>
-    /// Largest banner scale, in percent, the UI offers.
+    ///     Largest banner scale, in percent, the UI offers.
     /// </summary>
     public const int BannerScaleMaximum = BannerAppearance.MaxScalePercentage;
+
+    private readonly BannerPositionFactory _bannerPositionFactory;
+
+    private CachedSound _customNotificationCachedSound;
+
+    public NotificationSettingsService()
+    {
+        // The factory's custom-position strategy reads this service's banner settings.
+        _bannerPositionFactory = new(this);
+    }
+
+    /// <summary>
+    ///     A mute-banner-relevant setting changed. The device service reacts by
+    ///     reconciling the persistent mute banners; raised at the exact points where
+    ///     the pre-refactor setters called the reconcile directly.
+    /// </summary>
+    internal event EventHandler MuteBannerReconciliationRequested;
+
     public int BannerOnScreenTimeSecs
     {
         get => (int)BannerOnScreenTime.TotalSeconds;
         set => BannerOnScreenTime = TimeSpan.FromSeconds(value);
     }
+
     public TimeSpan BannerOnScreenTime
     {
         get => AppConfigs.Configuration.BannerOnScreenTime;
@@ -73,6 +99,7 @@ public partial class AppModel
                 new BannerDataChangedEvent(BannerPosition, BannerPosition, BannerOnScreenTime, BannerOnScreenTime,
                     preValue, value, BannerDisplayInfo, BannerDisplayInfo,
                     MicrophoneMuteBanner, MicrophoneMuteBanner, MicrophoneUnmuteBanner, MicrophoneUnmuteBanner));
+            BannerForm.RefreshVisibleBanners(refreshNotificationSettings: true);
         }
     }
 
@@ -141,6 +168,7 @@ public partial class AppModel
                 new BannerDataChangedEvent(BannerPosition, BannerPosition, BannerOnScreenTime, BannerOnScreenTime,
                     BannerOpacityPercentage, BannerOpacityPercentage, preValue, value,
                     MicrophoneMuteBanner, MicrophoneMuteBanner, MicrophoneUnmuteBanner, MicrophoneUnmuteBanner));
+            BannerForm.RefreshVisibleBanners(refreshNotificationSettings: true);
         }
     }
 
@@ -167,6 +195,7 @@ public partial class AppModel
                 new NotificationSettingsUpdatedEvent(previousSwitchDeviceNotification, AppConfigs.Configuration.SwitchDeviceNotification,
                     previousSwitchProfileNotification, AppConfigs.Configuration.SwitchProfileNotification,
                     previousMicrophoneMuteNotification, AppConfigs.Configuration.MicrophoneMuteNotification));
+            MuteBannerReconciliationRequested?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -193,6 +222,7 @@ public partial class AppModel
                 new NotificationSettingsUpdatedEvent(previousSwitchDeviceNotification, AppConfigs.Configuration.SwitchDeviceNotification,
                     previousSwitchProfileNotification, AppConfigs.Configuration.SwitchProfileNotification,
                     previousMicrophoneMuteNotification, AppConfigs.Configuration.MicrophoneMuteNotification));
+            MuteBannerReconciliationRequested?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -215,6 +245,7 @@ public partial class AppModel
                     preValue, value, MicrophoneMuteNotification, MicrophoneMuteNotification));
         }
     }
+
     public NotificationType MicrophoneMuteNotification
     {
         get => AppConfigs.Configuration.MicrophoneMuteNotification;
@@ -232,6 +263,7 @@ public partial class AppModel
             NotificationSettingsChanged?.Invoke(this,
                 new NotificationSettingsUpdatedEvent(SwitchDeviceNotification, SwitchDeviceNotification,
                     SwitchProfileNotification, SwitchProfileNotification, preValue, value));
+            MuteBannerReconciliationRequested?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -287,6 +319,7 @@ public partial class AppModel
                 new BannerDataChangedEvent(BannerPosition, BannerPosition, BannerOnScreenTime, BannerOnScreenTime,
                     BannerOpacityPercentage, BannerOpacityPercentage, BannerDisplayInfo, BannerDisplayInfo,
                     prevValue, value, MicrophoneUnmuteBanner, MicrophoneUnmuteBanner));
+            MuteBannerReconciliationRequested?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -302,6 +335,7 @@ public partial class AppModel
                 new BannerDataChangedEvent(BannerPosition, BannerPosition, BannerOnScreenTime, BannerOnScreenTime,
                     BannerOpacityPercentage, BannerOpacityPercentage, BannerDisplayInfo, BannerDisplayInfo,
                     MicrophoneMuteBanner, MicrophoneMuteBanner, prevValue, value));
+            MuteBannerReconciliationRequested?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -354,6 +388,19 @@ public partial class AppModel
         set
         {
             AppConfigs.Configuration.BannerBackgroundArgb = value.ToArgb();
+            AppConfigs.Configuration.Save();
+            BannerForm.RefreshVisibleBanners();
+        }
+    }
+
+    public BannerStyle BannerStyle
+    {
+        get => Enum.IsDefined(AppConfigs.Configuration.BannerStyle)
+            ? AppConfigs.Configuration.BannerStyle : BannerStyle.Normal;
+        set
+        {
+            if (!Enum.IsDefined(value)) return;
+            AppConfigs.Configuration.BannerStyle = value;
             AppConfigs.Configuration.Save();
             BannerForm.RefreshVisibleBanners();
         }

@@ -17,19 +17,20 @@ using System.Collections.Generic;
 using SoundSwitch.Audio.Manager.Interop.Enum;
 
 using SoundSwitch.Common.Framework.Audio.Device;
+using SoundSwitch.Framework.Audio;
 using SoundSwitch.Localization;
 using SoundSwitch.Model;
 
 namespace SoundSwitch.Framework.DeviceCyclerManager.DeviceCycler;
 
-public class DeviceCyclerAll : ADeviceCycler
+public class DeviceCyclerAll(IAppSettings appSettings, IAudioDeviceLister audioDeviceLister, DeviceUsability deviceUsability) : ADeviceCycler(appSettings, deviceUsability)
 {
     public override DeviceCyclerType TypeEnum => DeviceCyclerType.All;
     public override string Label => SettingsStrings.cycleThrough_option_allAudioDevices;
-        
+
 
     protected override IEnumerable<DeviceFullInfo> GetDevices(EDataFlow type)
     {
-        return AppModel.Instance.AudioDeviceLister.GetDevices(type, EDeviceState.Active);
+        return audioDeviceLister.GetDevices(type, EDeviceState.Active);
     }
 }

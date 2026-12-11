@@ -12,6 +12,7 @@
 * GNU General Public License for more details.
 ********************************************************************/
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -27,7 +28,7 @@ using SoundSwitch.UI.Menu;
 
 namespace SoundSwitch.Framework.DeviceCyclerManager.DeviceCycler;
 
-public abstract class ADeviceCycler : IDeviceCycler
+public abstract class ADeviceCycler(IAppSettings appSettings, DeviceUsability deviceUsability) : IDeviceCycler
 {
     public abstract DeviceCyclerType TypeEnum { get; }
     public abstract string Label { get; }
@@ -43,7 +44,7 @@ public abstract class ADeviceCycler : IDeviceCycler
         bool CycleDevice()
         {
             var nextDevice = GetNextDevice(audioDevices, type);
-            if (AppModel.Instance.QuickMenuEnabled)
+            if (appSettings.QuickMenuEnabled)
             {
                 QuickMenuManager<DeviceFullInfo>.Instance.DisplayMenu(audioDevices.Select(info => new DeviceDataContainer(info, info.Id == nextDevice.Id)), @event => SetActiveDevice(@event.Item.Payload));
             }
@@ -81,8 +82,20 @@ public abstract class ADeviceCycler : IDeviceCycler
     {
         using var currentDefaultDevice = AudioSwitcher.Instance.GetDefaultAudioEndpoint(type, ERole.eConsole);
         var defaultDev = currentDefaultDevice ?? audioDevices.Last();
-        var next = audioDevices.SkipWhile((device, _) => device.Id != defaultDev.Id).Skip(1).FirstOrDefault() ?? audioDevices[0];
-        return next;
+        return GetNextUsableDevice(audioDevices, defaultDev.Id);
+    }
+
+    /// <summary>
+    /// Ring-advance from the current default to the next device the shared
+    /// <see cref="DeviceUsability"/> predicate accepts, wrapping at the end. A current default
+    /// that isn't part of the list starts the walk at the first entry, as before. Protected so
+    /// tests can drive the selection without audio hardware.
+    /// </summary>
+    protected DeviceInfo GetNextUsableDevice(DeviceInfo[] audioDevices, string currentDefaultId)
+    {
+        var currentIndex = Array.FindIndex(audioDevices, device => device.Id == currentDefaultId);
+        var nextIndex = CycleSelector.NextUsableIndex(audioDevices, currentIndex, deviceUsability.IsUsable) ?? 0;
+        return audioDevices[nextIndex];
     }
 
     /// <summary>
@@ -91,15 +104,15 @@ public abstract class ADeviceCycler : IDeviceCycler
     /// <param name="device"></param>
     public bool SetActiveDevice(DeviceInfo device)
     {
-        if (AppModel.Instance.KeepVolumeEnabled)
+        if (appSettings.KeepVolumeEnabled)
             AudioSwitcher.Instance.SetVolumeFromDefaultDevice(device.Type, device.Id);
 
         Log.Information("Set Default device: {Device}", device);
-        if (!AppModel.Instance.SetCommunications)
+        if (!appSettings.SetCommunications)
         {
             AudioSwitcher.Instance.SwitchTo(device.Id, ERole.eConsole);
             AudioSwitcher.Instance.SwitchTo(device.Id, ERole.eMultimedia);
-            if (AppModel.Instance.SwitchForegroundProgram)
+            if (appSettings.SwitchForegroundProgram)
             {
                 AudioSwitcher.Instance.ResetProcessDeviceConfiguration();
                 AudioSwitcher.Instance.SwitchForegroundProcessTo(device.Id, ERole.eConsole, device.Type);
@@ -110,7 +123,7 @@ public abstract class ADeviceCycler : IDeviceCycler
         {
             Log.Information("Set Default Communication device: {Device}", device);
             AudioSwitcher.Instance.SwitchTo(device.Id, ERole.ERole_enum_count);
-            if (AppModel.Instance.SwitchForegroundProgram)
+            if (appSettings.SwitchForegroundProgram)
             {
                 AudioSwitcher.Instance.ResetProcessDeviceConfiguration();
                 AudioSwitcher.Instance.SwitchForegroundProcessTo(device.Id, ERole.ERole_enum_count, device.Type);

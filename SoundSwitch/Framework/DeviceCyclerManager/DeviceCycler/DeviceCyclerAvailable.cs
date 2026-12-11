@@ -18,12 +18,13 @@ using System.Collections.Generic;
 using SoundSwitch.Audio.Manager.Interop.Enum;
 
 using SoundSwitch.Common.Framework.Audio.Device;
+using SoundSwitch.Framework.Audio;
 using SoundSwitch.Localization;
 using SoundSwitch.Model;
 
 namespace SoundSwitch.Framework.DeviceCyclerManager.DeviceCycler;
 
-public class DeviceCyclerAvailable : ADeviceCycler
+public class DeviceCyclerAvailable(IAppSettings appSettings, IDeviceService deviceService, DeviceUsability deviceUsability) : ADeviceCycler(appSettings, deviceUsability)
 {
     public override DeviceCyclerType TypeEnum => DeviceCyclerType.Available;
     public override string Label => SettingsStrings.cycleThrough_option_onlySelectedAudioDevices;
@@ -32,8 +33,8 @@ public class DeviceCyclerAvailable : ADeviceCycler
     {
         return type switch
         {
-            EDataFlow.eRender  => AppModel.Instance.AvailablePlaybackDevices,
-            EDataFlow.eCapture => AppModel.Instance.AvailableRecordingDevices,
+            EDataFlow.eRender  => deviceService.AvailablePlaybackDevices,
+            EDataFlow.eCapture => deviceService.AvailableRecordingDevices,
             _                => throw new ArgumentOutOfRangeException(nameof(type), type, null)
         };
     }

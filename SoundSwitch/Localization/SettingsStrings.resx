@@ -176,6 +176,27 @@
   <data name="hotkey.tooltip" xml:space="preserve">
     <value>Check to enable hotkey.</value>
   </data>
+  <data name="hotkey.conflict" xml:space="preserve">
+    <value>The hotkey {0} is already used by {1}.</value>
+  </data>
+  <data name="hotkey.conflict.external" xml:space="preserve">
+    <value>The hotkey {0} couldn't be registered. It may be used by another application.</value>
+  </data>
+  <data name="hotkey.conflict.owner.playback" xml:space="preserve">
+    <value>the playback switch hotkey</value>
+  </data>
+  <data name="hotkey.conflict.owner.recording" xml:space="preserve">
+    <value>the recording switch hotkey</value>
+  </data>
+  <data name="hotkey.conflict.owner.mute" xml:space="preserve">
+    <value>the mute hotkey</value>
+  </data>
+  <data name="hotkey.conflict.owner.profile" xml:space="preserve">
+    <value>the profile {0}</value>
+  </data>
+  <data name="hotkey.conflict.owner.appRule" xml:space="preserve">
+    <value>the app rule {0}</value>
+  </data>
   <data name="basicSettings" xml:space="preserve">
     <value>Basic Settings</value>
   </data>
@@ -269,6 +290,22 @@ Banner: Uses a custom always-on-top frame, useful for in-game usage.</value>
   </data>
   <data name="languageRestartRequired" xml:space="preserve">
     <value>The language will change after restarting SoundSwitch.
+Do you want to restart now?</value>
+  </data>
+  <data name="theme" xml:space="preserve">
+    <value>Theme</value>
+  </data>
+  <data name="themeSystem" xml:space="preserve">
+    <value>Follow Windows</value>
+  </data>
+  <data name="themeLight" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="themeDark" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="themeRestartRequired" xml:space="preserve">
+    <value>The theme will change after restarting SoundSwitch.
 Do you want to restart now?</value>
   </data>
   <data name="restartRequired.caption" xml:space="preserve">
@@ -441,6 +478,15 @@ Both: Change when any type of device is switched.</value>
   <data name="banner.monitor.screen" xml:space="preserve">
     <value>Monitor {0} ({1})</value>
   </data>
+  <data name="banner.style" xml:space="preserve">
+    <value>Style</value>
+  </data>
+  <data name="banner.style.normal" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="banner.style.compact" xml:space="preserve">
+    <value>Compact</value>
+  </data>
   <data name="banner.backgroundColor" xml:space="preserve">
     <value>Background color</value>
   </data>
@@ -460,6 +506,18 @@ Restore the state of the system when the application is closed.</value>
   </data>
   <data name="profile.trigger.restoreDevices.title" xml:space="preserve">
     <value>System state restored</value>
+  </data>
+  <data name="profile.volume.advanced.collapsed" xml:space="preserve">
+    <value>► Advanced</value>
+  </data>
+  <data name="profile.volume.advanced.expanded" xml:space="preserve">
+    <value>▼ Advanced</value>
+  </data>
+  <data name="profile.volume.setVolume" xml:space="preserve">
+    <value>Set volume</value>
+  </data>
+  <data name="profile.volume.value" xml:space="preserve">
+    <value>{0}%</value>
   </data>
   <data name="profile.trigger.uwp" xml:space="preserve">
     <value>Microsoft Store app</value>
@@ -593,6 +651,12 @@ Restore the state of the system when the application is closed.</value>
   <data name="mute.target.default" xml:space="preserve">
     <value>Windows default input</value>
   </data>
+  <data name="mute.target.all" xml:space="preserve">
+    <value>All microphones</value>
+  </data>
+  <data name="mute.target.all.tooltip" xml:space="preserve">
+    <value>The mute action applies to every connected microphone at once.</value>
+  </data>
   <data name="mute.target.unavailable" xml:space="preserve">
     <value>Selected microphone (unavailable)</value>
   </data>
@@ -609,7 +673,7 @@ Restore the state of the system when the application is closed.</value>
     <value>Microphone muted</value>
   </data>
   <data name="banner.mute.tooltip" xml:space="preserve">
-    <value>Show banner when the microphone is muted or unmuted. Persistent will mean it's always visible on the screen when muted</value>
+    <value>Show a banner when the microphone is muted or unmuted. Fading uses On-screen time. Persistent stays visible until the microphone changes state. The selected style applies to both modes.</value>
   </data>
   <data name="banner.mute.option.fading" xml:space="preserve">
     <value>Fading</value>
@@ -800,6 +864,18 @@ Press Esc to close.</value>
   <data name="appSoundLock.filter" xml:space="preserve">
     <value>Filter:</value>
   </data>
+  <data name="appSoundLock.picker.hasOwnDevice" xml:space="preserve">
+    <value>Has own device</value>
+  </data>
+  <data name="appSoundLock.picker.notRunningSuffix" xml:space="preserve">
+    <value>(not running)</value>
+  </data>
+  <data name="appSoundLock.picker.showAllProcesses" xml:space="preserve">
+    <value>Show all processes</value>
+  </data>
+  <data name="appSoundLock.picker.usingAudioNow" xml:space="preserve">
+    <value>Using audio now</value>
+  </data>
   <data name="appSoundLock.rule.description" xml:space="preserve">
     <value>Select the process of the application whose audio you want to control. The selected devices will be automatically applied whenever that application is running.</value>
   </data>
@@ -814,6 +890,45 @@ Press Esc to close.</value>
   </data>
   <data name="appSoundLock.rule.mode.hotkey" xml:space="preserve">
     <value>Hotkey</value>
+  </data>
+  <data name="appSoundLock.rule.enforcement" xml:space="preserve">
+    <value>Enforced by</value>
+  </data>
+  <data name="appSoundLock.rule.enforcement.dynamic" xml:space="preserve">
+    <value>Processes (dynamic)</value>
+  </data>
+  <data name="appSoundLock.rule.enforcement.assignment" xml:space="preserve">
+    <value>App assignment</value>
+  </data>
+  <data name="appSoundLock.rules.section.windows" xml:space="preserve">
+    <value>Windows assignments</value>
+  </data>
+  <data name="appSoundLock.rules.section.windowsHint" xml:space="preserve">
+    <value>Managed in Windows Settings</value>
+  </data>
+  <data name="appSoundLock.rules.list.column.mode.assignment" xml:space="preserve">
+    <value>Assignment</value>
+  </data>
+  <data name="appSoundLock.rule.error.assignmentNeedsIdentity" xml:space="preserve">
+    <value>Assignment rules need a specific application. Use the process picker.</value>
+  </data>
+  <data name="appSoundLock.rule.error.assignmentNoWindowTitle" xml:space="preserve">
+    <value>Assignment rules don't support window title matching.</value>
+  </data>
+  <data name="appSoundLock.rule.assignmentNote" xml:space="preserve">
+    <value>SoundSwitch also registers this app's audio device with Windows, which keeps applying it even when SoundSwitch is closed. Deleting the rule restores the default immediately.</value>
+  </data>
+  <data name="appSoundLock.rule.accessible.selectProcess" xml:space="preserve">
+    <value>Select process</value>
+  </data>
+  <data name="appSoundLock.rule.accessible.resetPlayback" xml:space="preserve">
+    <value>Reset playback device</value>
+  </data>
+  <data name="appSoundLock.rule.accessible.resetRecording" xml:space="preserve">
+    <value>Reset recording device</value>
+  </data>
+  <data name="appSoundLock.rule.accessible.resetHotkey" xml:space="preserve">
+    <value>Reset shortcut</value>
   </data>
   <data name="appSoundLock.rule.shortcut" xml:space="preserve">
     <value>Shortcut</value>
@@ -847,6 +962,12 @@ Press Esc to close.</value>
   </data>
   <data name="appSoundLock.rule.noProcess" xml:space="preserve">
     <value>The application isn't running — nothing switched.</value>
+  </data>
+  <data name="appSoundLock.rule.noDevice" xml:space="preserve">
+    <value>No device is available for this rule — nothing switched.</value>
+  </data>
+  <data name="appSoundLock.rule.switchedApp" xml:space="preserve">
+    <value>Switched {0}</value>
   </data>
   <data name="appSoundLock.rule.error.hotkeyRequired" xml:space="preserve">
     <value>Select a hotkey for this rule.</value>

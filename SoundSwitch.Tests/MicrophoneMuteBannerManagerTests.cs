@@ -1,7 +1,9 @@
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
+using System.Windows.Forms;
 
 using FluentAssertions;
 
@@ -10,6 +12,8 @@ using NUnit.Framework;
 using SoundSwitch.Framework.Banner;
 using SoundSwitch.Framework.Banner.BannerPosition.Position;
 using SoundSwitch.Framework.Banner.MicrophoneMute;
+using SoundSwitch.Framework.Configuration;
+using SoundSwitch.Model;
 
 namespace SoundSwitch.Tests;
 
@@ -44,7 +48,7 @@ public class MicrophoneMuteBannerManagerTests
         var disposedBanner = new BannerForm();
         disposedBanner.Dispose();
 
-        var manager = new MicrophoneMuteBannerManager();
+        var manager = new MicrophoneMuteBannerManager(new NotificationSettingsService(), new FakeDeviceService());
         var tracked = GetTrackedBanners(manager);
         tracked.Add("live-mic", liveBanner);
         tracked.Add("disposed-mic", disposedBanner);
@@ -61,7 +65,7 @@ public class MicrophoneMuteBannerManagerTests
     {
         var liveBanner = new BannerForm();
 
-        var manager = new MicrophoneMuteBannerManager();
+        var manager = new MicrophoneMuteBannerManager(new NotificationSettingsService(), new FakeDeviceService());
         var tracked = GetTrackedBanners(manager);
         tracked.Add("live-mic", liveBanner);
         tracked.Add("null-mic", null);
@@ -76,7 +80,7 @@ public class MicrophoneMuteBannerManagerTests
     [Test]
     public void TrackBanner_ClearsTrackedReferenceOnDispose()
     {
-        var manager = new MicrophoneMuteBannerManager();
+        var manager = new MicrophoneMuteBannerManager(new NotificationSettingsService(), new FakeDeviceService());
 
         // TrackBanner is private; drive it through reflection like the rear pass above.
         var banner = new BannerForm();
@@ -94,7 +98,7 @@ public class MicrophoneMuteBannerManagerTests
     [Test]
     public void TrackBanner_KeepsEntryWhenAnotherBannerIsTrackedForSameId()
     {
-        var manager = new MicrophoneMuteBannerManager();
+        var manager = new MicrophoneMuteBannerManager(new NotificationSettingsService(), new FakeDeviceService());
 
         var first = new BannerForm();
         var second = new BannerForm();
@@ -114,7 +118,7 @@ public class MicrophoneMuteBannerManagerTests
     [Test]
     public void TrackBanner_PullsSurvivorUpWhenATrackedBannerIsDisposedOutsideTheManager()
     {
-        var manager = new MicrophoneMuteBannerManager();
+        var manager = new MicrophoneMuteBannerManager(new NotificationSettingsService(), new FakeDeviceService());
         var track = manager.GetType()
             .GetMethod("TrackBanner", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
@@ -138,6 +142,101 @@ public class MicrophoneMuteBannerManagerTests
         var secondOffset = (int) second.GetType().GetField("_currentOffset", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(second)!;
         secondOffset.Should().Be(0, "the surviving banner must move up into the vacated spot instead of leaving a gap");
+    }
+
+    /// <summary>
+    /// Runs a test with the mute banner manager's UI-thread context installed, like
+    /// BannerStyleTests.WithBannerContext but limited to the mute banner manager. The context
+    /// is never disposed here: WinForms owns the thread's shared marshalling control and
+    /// disposing it breaks subsequent STA cases on the same thread.
+    /// </summary>
+    private static void WithMuteBannerContext(Action test)
+    {
+        var previous = SynchronizationContext.Current;
+        var contextField = typeof(MicrophoneMuteBannerManager).GetField("_syncContext", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var oldContext = contextField.GetValue(null);
+        var context = new WindowsFormsSynchronizationContext();
+        SynchronizationContext.SetSynchronizationContext(context);
+        MicrophoneMuteBannerManager.Setup();
+        try
+        {
+            test();
+        }
+        finally
+        {
+            contextField.SetValue(null, oldContext);
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+
+    /// <summary>
+    /// Mute-all mode (ADR §6.3): every muted microphone keeps its own persistent banner — the
+    /// manager is keyed per endpoint id and the flag only widens the scope feed (asserted in
+    /// MuteAllMicrophonesTests), so the reconcile retention must keep every in-scope id.
+    /// </summary>
+    [Test]
+    public void RetainPersistentMuteBanners_KeepsOneBannerPerInScopeMicrophone()
+    {
+        WithMuteBannerContext(() =>
+        {
+            var manager = new MicrophoneMuteBannerManager(new NotificationSettingsService(), new FakeDeviceService());
+            try
+            {
+                manager.UpdateMicrophoneMuteState("first-mic", "First microphone", true);
+                manager.UpdateMicrophoneMuteState("second-mic", "Second microphone", true);
+                var tracked = GetTrackedBanners(manager);
+                tracked.Keys.Should().BeEquivalentTo(new[] { "first-mic", "second-mic" },
+                    "one persistent banner per microphone, each keyed by its endpoint id");
+
+                manager.RetainPersistentMuteBanners(new[] { "first-mic", "second-mic" });
+                GetTrackedBanners(manager).Keys.Should().BeEquivalentTo(new[] { "first-mic", "second-mic" },
+                    "a mute-all reconcile keeps every in-scope banner");
+
+                manager.RetainPersistentMuteBanners(new[] { "first-mic" });
+                var retained = GetTrackedBanners(manager);
+                retained.Keys.Should().BeEquivalentTo(new[] { "first-mic" }, "an out-of-scope banner is dismissed");
+                retained["first-mic"].IsDisposed.Should().BeFalse();
+            }
+            finally
+            {
+                manager.ClearPersistentMuteBanners();
+            }
+        });
+    }
+
+    /// <summary>
+    /// The per-mic banner stays a per-mic control in mute-all mode (ADR §6.3): clicking one
+    /// microphone's banner unmutes only that endpoint, never the other muted microphones.
+    /// </summary>
+    [Test]
+    public void BannerClick_UnmutesOnlyThatMicrophone()
+    {
+        WithMuteBannerContext(() =>
+        {
+            // Keep the click path off the telemetry pipeline: the handler fires it before the set.
+            var telemetry = AppConfigs.Configuration.Telemetry;
+            AppConfigs.Configuration.Telemetry = false;
+            var deviceService = new FakeDeviceService();
+            var manager = new MicrophoneMuteBannerManager(new NotificationSettingsService(), deviceService);
+            try
+            {
+                manager.UpdateMicrophoneMuteState("first-mic", "First microphone", true);
+                manager.UpdateMicrophoneMuteState("second-mic", "Second microphone", true);
+
+                var banner = GetTrackedBanners(manager)["first-mic"];
+                var data = (BannerData) banner.GetType().GetField("_currentData", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(banner)!;
+
+                data.OnClick!(banner, EventArgs.Empty);
+
+                deviceService.SetMicrophoneMuteStateCalls.Should().BeEquivalentTo(new[] { ("first-mic", false) },
+                    "the banner click unmutes only the microphone the banner is for");
+            }
+            finally
+            {
+                AppConfigs.Configuration.Telemetry = telemetry;
+                manager.ClearPersistentMuteBanners();
+            }
+        });
     }
 
     [TearDown]

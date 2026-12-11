@@ -7,7 +7,7 @@
     <Deterministic>false</Deterministic>
     <PublishTrimmed>false</PublishTrimmed>
     <Configurations>Debug;Release;Beta;Nightly</Configurations>
-    <TargetFramework>net10.0-windows10.0.17763.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.17763.0</TargetFramework>
     <Platforms>AnyCPU</Platforms>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|AnyCPU'">
@@ -42,6 +42,7 @@
     <PackageReference Include="JetBrains.Annotations" />
     <PackageReference Include="Job.Scheduler" />
     <PackageReference Include="Markdig" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <!-- NAudio umbrella (3.0.1) brings NAudio.Wasapi 3.0.1 via its net9.0-windows leg.
          Referencing NAudio.Wasapi directly is intentionally avoided: that package only ships a
          net9.0 (portable) asset, which on a net10.0-windows TFM silently drops the entire Windows
@@ -131,5 +132,12 @@
   </PropertyGroup>
   <PropertyGroup Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(TargetFramework)', '^net\d'))">
     <DefineConstants>NETCORE</DefineConstants>
+    <!-- DPI awareness is declared in app.manifest (PerMonitorV2) and applied at process creation.
+         The WinForms analyzer asks for Application.SetHighDpiMode / ApplicationHighDpiMode instead
+         (WFO0003), but both would be too late: SetHighDpiMode silently degrades to SystemAware once
+         SetProcessDPIAware or any window beat it, and the MSBuild property only surfaces through
+         ApplicationConfiguration.Initialize, which this app does not call.
+         docs/design/ui/2026-11-06-dpi-awareness-scalable-dialogs.md -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
 </Project>

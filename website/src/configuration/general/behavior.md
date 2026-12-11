@@ -1,15 +1,13 @@
 ---
-title: General Settings
-description: Configure SoundSwitch startup behavior, device cycling, foreground app switching, system tray icon and update preferences from the General tab.
+title: Behavior and audio settings
+description: Startup with Windows, Systray Icon, double-click action, default communication device, foreground app switching, volume keeping, Quick Menu, tooltip on hover and device cycling on the General tab.
 ---
 
-# General Settings
+# Behavior and audio settings
 
-The **General** tab controls how SoundSwitch behaves at the application level — from startup behavior and device cycling to notifications and updates.
+The left column of the **General** tab groups the tray and audio-specific preferences. They cover how SoundSwitch shows itself in the system tray, which extra defaults are switched alongside the main playback device, and how device cycling picks its candidates.
 
-![General Settings](/images/General.png)
-
-## Left Column: Behavior Settings
+## Basic Settings
 
 ### Start automatically with Windows
 
@@ -26,6 +24,7 @@ Determines what icon the SoundSwitch tray icon displays.
 | **Playback** | Show the icon of the active playback (speaker/headphone) device. |
 | **Both** | Show the current device icons, alternating between playback and recording. |
 | **Theme Based** | Use a light or dark application icon that matches the current Windows taskbar theme. |
+| **Microphone Mute State** | Show a microphone glyph that reflects the mute state of the configured mute microphone (**Windows default communication input** by default, or the device chosen in **Mute microphone**). The icon updates live whenever the Windows mute state of that microphone changes, including changes from the SoundSwitch hotkey or Windows settings; a hardware mute button updates the icon only when the device reports the press as a Windows mute change. With **All microphones** selected, the glyph shows muted only when every connected microphone is muted. |
 
 ### Double-click Action
 
@@ -37,16 +36,20 @@ Sets what happens when you double-click the tray icon.
 | **Switch recording device** | Cycles to the next available recording device. |
 | **Open settings** | Opens the SoundSwitch settings window. |
 | **Switch profile** | Cycles through the configured audio profiles. |
-| **Toggle mute microphone** | Mutes or unmutes the configured mute microphone (**Windows default input** by default, or the device chosen in **Mute microphone**). |
+| **Toggle mute microphone** | Mutes or unmutes the configured mute microphone (**Windows default input** by default, or the device chosen in **Mute microphone**). With **All microphones** selected, it mutes every connected microphone while any of them is unmuted, and unmutes them all once every microphone is muted. |
 | **Disabled** | Disables double-click detection entirely. The device menu opens instantly on a single click with **no delay**. Choose this if you never use the double-click action and want the fastest possible access to the tray menu. |
 
 ::: tip Faster tray menu
 When a double-click action is configured, SoundSwitch waits up to **250 ms** after each click to decide whether a second click is coming. Setting the action to **Disabled** removes that wait completely, so right-clicking or left-clicking the tray icon opens the menu with zero delay.
 :::
 
+## Audio Settings
+
 ### Switch Default Communication Device
 
 When enabled, switching the default playback device also switches the Windows **Default Communication Device**. Windows uses the communication device separately from the multimedia device — for example, VoIP apps like Discord or Skype may default to the communication device. Enabling this keeps both in sync when SoundSwitch changes devices.
+
+This option is **enabled by default** on new installs. Uncheck it if you want communication apps to stay on a fixed device.
 
 ### Also switch the foreground program
 
@@ -78,27 +81,3 @@ Controls which devices are included when cycling through audio devices via hotke
 |--------|----------|
 | **All audio devices** | Cycle through every detected device on the system. |
 | **Only selected audio devices** | Cycle through only the devices you have checked on the **Playback** and **Recording** tabs. This is the recommended option for most users. |
-
-## Right Column: Update & Language Settings
-
-### Update Settings
-
-Controls how SoundSwitch checks for and applies new versions.
-
-| Option | Behavior |
-|--------|----------|
-| **Install updates automatically** | Download and apply updates without prompting. |
-| **Notify me when updates are available** | Show a notification when a new version is available, allowing you to choose when to update. |
-| **Never check for updates** | Disable automatic update checking entirely. |
-
-### Include Beta versions
-
-When enabled, SoundSwitch considers pre-release (beta) versions as available updates. Useful for testing upcoming features, but may introduce instability.
-
-### Telemetry
-
-Allows SoundSwitch to send usage metrics and crash-report context to Sentry to help improve the application. See [Telemetry and Privacy](/legal/telemetry.md) for a full explanation of what is collected, why, and how to disable it.
-
-### Language
-
-Sets the display language for the SoundSwitch interface. Changing this requires restarting the application for the new language to take effect.

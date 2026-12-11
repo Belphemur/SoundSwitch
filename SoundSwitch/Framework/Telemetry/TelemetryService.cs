@@ -102,11 +102,12 @@ public static class TelemetryService
     }
 
 
-    public static void TrackProfileActivated(TriggerFactory.Enum triggerType, string profileName)
+    public static void TrackProfileActivated(TriggerFactory.Enum triggerType, string profileName, bool volumeConfigured = false, int volumeAppliedCount = 0)
     {
         if (!AppConfigs.Configuration.Telemetry) return;
         SentrySdk.Metrics.EmitCounter("soundswitch.profile.activated", 1,
-            Attributes(("trigger_type", triggerType.ToString()), ("profile_id", ProfileHash(profileName))), null);
+            Attributes(("trigger_type", triggerType.ToString()), ("profile_id", ProfileHash(profileName)),
+                ("volume_configured", volumeConfigured), ("volume_applied", volumeAppliedCount)), null);
     }
 
     public static void TrackProfileCreated()
@@ -151,6 +152,17 @@ public static class TelemetryService
     {
         if (!AppConfigs.Configuration.Telemetry) return;
         SentrySdk.Metrics.EmitCounter("soundswitch.apprule.deleted", 1);
+    }
+
+    /// <summary>
+    /// A deleted/disabled assignment rule's restore-default completed at the app's sighting;
+    /// the elapsed seconds since the route was written is the user-visible restore delay to
+    /// watch (app-rules identity ADR §7).
+    /// </summary>
+    public static void TrackAppRuleAssignmentDeferredClear(double seconds)
+    {
+        if (!AppConfigs.Configuration.Telemetry) return;
+        SentrySdk.Metrics.EmitGauge("soundswitch.apprule.assignment_deferred_clear", seconds, MeasurementUnit.None);
     }
 
     public static void TrackProfileActivationFailed(string reason)

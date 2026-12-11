@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 using FluentAssertions;
@@ -12,28 +12,48 @@ using SoundSwitch.Common.Framework.Audio.Device;
 using SoundSwitch.Framework.Audio;
 using SoundSwitch.Framework.DeviceCyclerManager;
 using SoundSwitch.Framework.DeviceCyclerManager.DeviceCycler;
+using SoundSwitch.Framework.WinApi;
+using SoundSwitch.Model;
 
 namespace SoundSwitch.Tests;
 
 [TestFixture]
 public class DeviceCyclerTests
 {
-    private class TestDeviceCycler : ADeviceCycler
+    private class TestDeviceCycler(List<DeviceFullInfo> devices, IAppSettings appSettings)
+        : ADeviceCycler(appSettings, new DeviceUsability(new FakeAudioDeviceLister(devices.ToArray())))
     {
-        private readonly List<DeviceFullInfo> _devices;
-
         public override DeviceCyclerType TypeEnum => DeviceCyclerType.Available;
         public override string Label => "Test Cycler";
 
-        public TestDeviceCycler(List<DeviceFullInfo> devices)
-        {
-            _devices = devices;
-        }
-
         protected override IEnumerable<DeviceFullInfo> GetDevices(EDataFlow type)
         {
-            return _devices;
+            return devices;
         }
+
+        public DeviceInfo Next(DeviceInfo[] candidates, string currentDefaultId) => GetNextUsableDevice(candidates, currentDefaultId);
+    }
+
+    private const string CurrentId = "{0.0.0.00000000}.{11111111-1111-1111-1111-111111111111}";
+    private const string DisconnectedId = "{0.0.0.00000000}.{22222222-2222-2222-2222-222222222222}";
+    private const string OtherId = "{0.0.0.00000000}.{33333333-3333-3333-3333-333333333333}";
+
+    private static DeviceFullInfo Device(string name, string id) =>
+        new(name, id, EDataFlow.eRender, "", EDeviceState.Active, false);
+
+    [Test]
+    public void GetNextUsableDevice_SkipsADeviceThatIsNoLongerActive()
+    {
+        var current = Device("Current speakers", CurrentId);
+        var disconnected = Device("Disconnected headset", DisconnectedId);
+        var other = Device("Other speakers", OtherId);
+        var settings = new SettingsService(new ErrorEvents(), new HotkeyRegistry());
+        // The shared predicate sees the lister's Active snapshot, which no longer contains the headset.
+        var cycler = new TestDeviceCycler(new List<DeviceFullInfo> { current, other }, settings);
+
+        var next = cycler.Next(new DeviceInfo[] { current, disconnected, other }, current.Id);
+
+        next.Id.Should().Be(OtherId);
     }
 
     [Test]
@@ -51,7 +71,7 @@ public class DeviceCyclerTests
         }
 
         var singleDevice = enumerator.Current;
-        var cycler = new TestDeviceCycler(new List<DeviceFullInfo> { singleDevice });
+        var cycler = new TestDeviceCycler(new List<DeviceFullInfo> { singleDevice }, new SettingsService(new ErrorEvents(), new HotkeyRegistry()));
         using var originalDefault = AudioSwitcher.Instance.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eConsole);
 
         try
@@ -99,7 +119,7 @@ public class DeviceCyclerTests
         }
 
         var otherDevice = enumerator.Current;
-        var cycler = new TestDeviceCycler(new List<DeviceFullInfo> { singleDevice });
+        var cycler = new TestDeviceCycler(new List<DeviceFullInfo> { singleDevice }, new SettingsService(new ErrorEvents(), new HotkeyRegistry()));
         using var originalDefault = AudioSwitcher.Instance.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eConsole);
 
         try

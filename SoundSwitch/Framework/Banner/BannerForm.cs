@@ -86,7 +86,7 @@ public partial class BannerForm : Form
     private Timer _timerHide;
     private bool _hiding;
     private BannerData _currentData;
-    private BannerPositionFactory _bannerPositionFactory = new();
+    private readonly INotificationSettings _notificationSettings;
     private CancellationTokenSource _cancellationTokenSource = new();
     private int _currentOffset;
     private int _hide = 100;
@@ -112,6 +112,8 @@ public partial class BannerForm : Form
 
     public Guid Id { get; } = Guid.NewGuid();
 
+    internal string MicrophoneId => _currentData?.MicrophoneId;
+
     /// <summary>
     /// Immutable description of a control's design-time font, so scaling always derives from the
     /// pristine values instead of compounding the previous scale.
@@ -124,13 +126,13 @@ public partial class BannerForm : Form
     /// <summary>
     /// Get the Screen object
     /// </summary>
-    internal static Screen GetScreen()
+    internal Screen GetScreen()
     {
         foreach (var screen in Screen.AllScreens)
-            if (IsPinnedDevice(screen.DeviceName, AppModel.Instance.BannerMonitorDeviceName))
+            if (IsPinnedDevice(screen.DeviceName, _notificationSettings.BannerMonitorDeviceName))
                 return screen;
 
-        return (AppModel.Instance.NotifyUsingPrimaryScreen ? Screen.PrimaryScreen : Screen.FromPoint(Cursor.Position))!;
+        return (_notificationSettings.NotifyUsingPrimaryScreen ? Screen.PrimaryScreen : Screen.FromPoint(Cursor.Position))!;
     }
 
     /// <summary>
@@ -149,46 +151,70 @@ public partial class BannerForm : Form
     /// Re-apply the appearance settings and the selected monitor to every banner currently on
     /// screen, so changing them in Settings does not have to wait for the next notification.
     /// </summary>
-    public static void RefreshVisibleBanners()
+    public static void RefreshVisibleBanners(bool refreshNotificationSettings = false)
     {
         var context = _uiContext;
         if (context == null) return;
 
         if (SynchronizationContext.Current == context)
         {
-            RefreshVisibleBannersCore();
+            RefreshVisibleBannersCore(refreshNotificationSettings);
             return;
         }
 
-        context.Send(_ => RefreshVisibleBannersCore(), null);
+        context.Send(_ => RefreshVisibleBannersCore(refreshNotificationSettings), null);
     }
 
-    private static void RefreshVisibleBannersCore()
+    private static void RefreshVisibleBannersCore(bool refreshNotificationSettings)
     {
         // Snapshot the list: resizing a banner can make it disappear and dispose itself.
         foreach (var banner in ActiveBanners.ToArray())
-            banner.RefreshAppearance();
+            banner.RefreshAppearance(refreshNotificationSettings);
     }
 
     /// <summary>
     /// Re-read the banner appearance settings and move this banner back onto the configured
     /// monitor. The refresh is idempotent, so it is safe to call on banners that are being hidden.
     /// </summary>
-    public void RefreshAppearance()
+    public void RefreshAppearance(bool refreshNotificationSettings = false)
     {
         if (IsDisposed || _currentData?.Position == null) return;
 
+        if (refreshNotificationSettings)
+        {
+            var opacity = _notificationSettings.BannerOpacityPercentage;
+            // Keep the opacity reduction applied by stacking, and never brighten a fade-out.
+            if (!_hiding)
+                Opacity = Math.Clamp(Opacity + (opacity - _currentData.Opacity) / 100.0, 0.0, 1.0);
+            _currentData.Opacity = opacity;
+            _currentData.DisplayInfo = _notificationSettings.BannerDisplayInfo;
+        }
+
         ApplyColors();
-        ApplyBannerScale(_currentData.CompactMode);
+        ApplyPresentation(_currentData);
         UpdateRegion();
         Location = _currentData.Position.GetScreenPosition(GetScreen(), Height, Width, _currentOffset);
     }
 
     /// <summary>
-    /// Constructor for the <see cref="BannerForm"/> class
+    ///     Constructor for the <see cref="BannerForm"/> class. The parameterless
+    ///     constructor stays for the WinForms designer and the banner tests: it
+    ///     self-supplies a service over the same single settings store
+    ///     (<see cref="AppConfigs.Configuration"/>), so the reads match the runtime ones.
     /// </summary>
-    public BannerForm()
+    public BannerForm() : this(new NotificationSettingsService())
     {
+    }
+
+    /// <summary>
+    ///     Runtime construction with the notification settings (Q4 ADR: forms take
+    ///     services via constructor).
+    /// </summary>
+    public static BannerForm Factory(INotificationSettings notificationSettings) => new(notificationSettings);
+
+    public BannerForm(INotificationSettings notificationSettings)
+    {
+        _notificationSettings = notificationSettings;
         InitializeComponent();
         StartPosition = FormStartPosition.Manual;
         Bounds = GetScreen().Bounds;
@@ -417,6 +443,7 @@ public partial class BannerForm : Form
         _currentData = data;
         ApplyColors();
 
+        _timerHide?.Stop();
         if (data.Ttl != TimeSpan.MaxValue)
         {
             if (_timerHide == null)
@@ -426,13 +453,9 @@ public partial class BannerForm : Form
             }
             else
             {
-                _timerHide.Enabled = false;
+                _timerHide.Interval = (int)data.Ttl.TotalMilliseconds;
             }
         }
-
-        // Assign unconditionally: banner forms are reused, so a null image must
-        // clear the previous notification's image instead of leaving it stale.
-        pbxLogo.Image = data.Image;
 
         if (data.SoundFile != null)
         {
@@ -442,9 +465,6 @@ public partial class BannerForm : Form
 
         _hiding = false;
         Opacity = (double)data.Opacity / 100;
-        lblTitle.Text = data.Text;
-        lblTop.Text = data.Title;
-        ApplyDisplayInfo(data);
 
         if (data.CustomPositionMode)
         {
@@ -457,7 +477,7 @@ public partial class BannerForm : Form
             _customPositionMessageFilter = null;
         }
 
-        ApplyBannerScale(data.CompactMode);
+        ApplyPresentation(data);
 
         UpdateRegion();
         Location = data.Position.GetScreenPosition(GetScreen(), Height, Width, _currentOffset);
@@ -465,7 +485,7 @@ public partial class BannerForm : Form
         // C# 14 null-conditional assignment: only assigns when a timer exists
         // (none is created when Ttl == TimeSpan.MaxValue). RHS is evaluated
         // only if _timerHide is non-null.
-        _timerHide?.Enabled = true;
+        _timerHide?.Enabled = data.Ttl != TimeSpan.MaxValue;
 
         Show();
         EnsureTopMostWithoutActivation();
@@ -532,9 +552,9 @@ public partial class BannerForm : Form
     /// by toggling control visibility. Must run before Region/Location are computed
     /// so the auto-sized form reflects the final layout.
     /// </summary>
-    private void ApplyDisplayInfo(BannerData data)
+    private void ApplyDisplayInfo(BannerData data, Image image)
     {
-        var displayInfo = data.EffectiveDisplayInfo;
+        var displayInfo = data.GetEffectiveDisplayInfo(image);
 
         var showText = displayInfo != BannerDisplayInfoEnum.IconOnly;
         lblTop.Visible = showText;
@@ -545,12 +565,38 @@ public partial class BannerForm : Form
     }
 
     /// <summary>
+    /// Applies style-specific content and layout without resetting the timer or click action.
+    /// </summary>
+    private void ApplyPresentation(BannerData data)
+    {
+        var style = _notificationSettings.BannerStyle;
+        var content = data.GetContent(style);
+        var compactMode = style == BannerStyle.Compact;
+        SuspendLayout();
+        tableLayoutPanel.SuspendLayout();
+        try
+        {
+            // Assign all fields even when empty: forms can be reused across notification kinds.
+            pbxLogo.Image = content.Image;
+            lblTop.Text = content.Title;
+            lblTitle.Text = content.Text;
+            ApplyDisplayInfo(data, content.Image);
+            ApplyBannerScale(compactMode);
+        }
+        finally
+        {
+            tableLayoutPanel.ResumeLayout(true);
+            ResumeLayout(true);
+        }
+    }
+
+    /// <summary>
     /// Applies the configured banner colours, picking the foreground that contrasts best with the
     /// configured background.
     /// </summary>
     private void ApplyColors()
     {
-        BackColor = AppModel.Instance.BannerBackgroundColor;
+        BackColor = _notificationSettings.BannerBackgroundColor;
         ForeColor = BannerAppearance.ContrastingForeground(BackColor);
         lblTitle.ForeColor = ForeColor;
         lblTop.ForeColor = ForeColor;
@@ -582,20 +628,19 @@ public partial class BannerForm : Form
     }
 
     /// <summary>
-    /// Applies the user configured scale, optionally reduced for the compact microphone banners.
+    /// Applies the user configured scale and global banner style.
     /// </summary>
     private void ApplyBannerScale(bool compactMode)
     {
-        var scalePercentage = AppModel.Instance.BannerScalePercentage;
+        var scalePercentage = _notificationSettings.BannerScalePercentage;
         var fontScale = BannerAppearance.FontScale(scalePercentage, compactMode);
         ApplyScaledFonts(fontScale);
 
-        // The icon being displayed drives the size: _defaultPictureSize is the designer's 16x16
-        // placeholder box while notification icons are 32x32, so scaling that placeholder would
-        // halve every regular banner.
         var imageScale = BannerAppearance.ImageScale(scalePercentage, compactMode);
         pbxLogo.SizeMode = PictureBoxSizeMode.Zoom;
-        pbxLogo.Size = BannerAppearance.ResolveImageSize(pbxLogo.Image?.Size, _defaultPictureSize, imageScale);
+        pbxLogo.Size = compactMode
+            ? BannerAppearance.CompactIconSize(scalePercentage)
+            : BannerAppearance.ResolveImageSize(pbxLogo.Image?.Size, _defaultPictureSize, imageScale);
 
         Padding = new Padding(
             (int)Math.Round(_defaultPadding.Left * fontScale),
@@ -684,6 +729,7 @@ public partial class BannerForm : Form
             while (Opacity > 0.0)
             {
                 await Task.Delay(50);
+                if (IsDisposed) return;
                 if (!_hiding) break;
                 Opacity -= 0.05;
             }
@@ -728,7 +774,7 @@ public partial class BannerForm : Form
         if (e.Button == MouseButtons.Left)
         {
             Capture = false;
-            AppModel.Instance.CustomBannerPosition = Location;
+            _notificationSettings.CustomBannerPosition = Location;
             _timerHide?.Start();
         }
     }
@@ -773,7 +819,7 @@ public partial class BannerForm : Form
                 Location = new Point(
                     (screen.Bounds.Left + screen.Bounds.Right - Width) / 2,
                     (screen.Bounds.Top + screen.Bounds.Bottom - Height) / 2);
-                AppModel.Instance.CustomBannerPosition = Location;
+                _notificationSettings.CustomBannerPosition = Location;
                 return true;
             default:
                 return false;

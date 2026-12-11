@@ -15,12 +15,14 @@
 
 using System;
 using System.Threading;
-using SoundSwitch.Audio.Manager.Interop.Enum;
+
 using Serilog;
+
 using SoundSwitch.Common.Framework.Audio.Device;
 using SoundSwitch.Framework;
 using SoundSwitch.Framework.Configuration;
 using SoundSwitch.Framework.Telemetry;
+using SoundSwitch.Framework.Theme;
 using SoundSwitch.Framework.Threading;
 using SoundSwitch.Framework.TrayIcon.IconDoubleClick;
 using SoundSwitch.Framework.Updater;
@@ -32,8 +34,25 @@ using SoundSwitch.Localization.Factory;
 
 namespace SoundSwitch.Model;
 
-public partial class AppModel
+/// <summary>
+///     Persisted application settings: a thin façade over <see cref="AppConfigs.Configuration" />
+///     (the single settings store), plus the hotkey registration and the update checker.
+///     Extracted from the AppModel.AppSettings partial.
+/// </summary>
+public class SettingsService : IAppSettings
 {
+    private readonly ErrorEvents _errorEvents;
+    private readonly HotkeyRegistry _hotkeyRegistry;
+    private IUpdateChecker _updateChecker;
+    private readonly LimitedConcurrencyLevelTaskScheduler _updateScheduler;
+
+    public SettingsService(ErrorEvents errorEvents, HotkeyRegistry hotkeyRegistry)
+    {
+        _errorEvents = errorEvents;
+        _hotkeyRegistry = hotkeyRegistry;
+        _updateScheduler = new LimitedConcurrencyLevelTaskScheduler(1);
+    }
+
     public DeviceInfo MuteRecordingDevice
     {
         get => AppConfigs.Configuration.MuteRecordingDevice;
@@ -46,7 +65,9 @@ public partial class AppModel
 
             AppConfigs.Configuration.MuteRecordingDevice = value;
             AppConfigs.Configuration.Save();
-            RefreshMicrophoneMuteBanners();
+            // The device service owns the mute-banner reconcile and the mute-target
+            // notification; the pre-refactor setter invoked them directly, in this order.
+            MuteRecordingDeviceChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -58,7 +79,19 @@ public partial class AppModel
             if (AppConfigs.Configuration.LimitMuteBannersToTarget == value) return;
             AppConfigs.Configuration.LimitMuteBannersToTarget = value;
             AppConfigs.Configuration.Save();
-            RefreshMicrophoneMuteBanners();
+            LimitMuteBannersToTargetChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public bool MuteAllMicrophones
+    {
+        get => AppConfigs.Configuration.MuteAllMicrophones;
+        set
+        {
+            if (AppConfigs.Configuration.MuteAllMicrophones == value) return;
+            AppConfigs.Configuration.MuteAllMicrophones = value;
+            AppConfigs.Configuration.Save();
+            MuteAllMicrophonesChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -73,7 +106,7 @@ public partial class AppModel
     }
 
     /// <summary>
-    /// Beta or Stable channel.
+    ///     Beta or Stable channel.
     /// </summary>
     public bool IncludeBetaVersions
     {
@@ -160,6 +193,17 @@ public partial class AppModel
         }
     }
 
+    public ThemeMode ThemeMode
+    {
+        get => AppConfigs.Configuration.ThemeMode;
+        set
+        {
+            if (AppConfigs.Configuration.ThemeMode == value) return;
+            AppConfigs.Configuration.ThemeMode = value;
+            AppConfigs.Configuration.Save();
+        }
+    }
+
     public bool SwitchForegroundProgram
     {
         get => AppConfigs.Configuration.SwitchForegroundProgram;
@@ -190,9 +234,37 @@ public partial class AppModel
 
     public event EventHandler<UpdateMode> UpdateModeChanged;
 
+    /// <summary>
+    ///     The update checker found a newer release than the installed version.
+    /// </summary>
+    public event EventHandler<NewReleaseAvailableEvent> NewVersionReleased;
+
     #endregion
 
-    private void InitUpdateChecker()
+    /// <summary>
+    ///     The configured mute target changed. The device service reacts by reconciling
+    ///     the persistent mute banners and notifying the mute-target followers.
+    /// </summary>
+    internal event EventHandler MuteRecordingDeviceChanged;
+
+    /// <summary>
+    ///     The banner-scope setting changed. The device service reacts by reconciling
+    ///     the persistent mute banners.
+    /// </summary>
+    internal event EventHandler LimitMuteBannersToTargetChanged;
+
+    /// <summary>
+    ///     The mute-all-microphones mode changed. The device service reacts by reconciling
+    ///     the persistent mute banners and notifying the mute-target followers (the tracked
+    ///     microphone set widens to every active capture endpoint).
+    /// </summary>
+    internal event EventHandler MuteAllMicrophonesChanged;
+
+    /// <summary>
+    ///     Creates and schedules the update checker. Called at the exact
+    ///     pre-refactor point in the startup sequence (InitializeMain).
+    /// </summary>
+    internal void InitUpdateChecker()
     {
 #if NIGHTLY
         const string url = "https://nightly.soundswitch.aaflalo.me/nightly/version.json";
@@ -225,6 +297,25 @@ public partial class AppModel
 
     #region Hot keys
 
+    /// <summary>
+    ///     Registers the hotkeys configured at startup. Registration failure is
+    ///     tolerated: the warning is logged and startup continues, exactly as the
+    ///     pre-refactor InitializeMain did.
+    /// </summary>
+    internal void RegisterConfiguredHotkeys()
+    {
+        RegisterHotKey(AppConfigs.Configuration.PlaybackHotKey, HotkeyOwnerKind.PlaybackSwitch);
+        if (!RegisterHotKey(AppConfigs.Configuration.RecordingHotKey, HotkeyOwnerKind.RecordingSwitch))
+        {
+            Log.Warning("Recording hotkey could not be registered: {hotkey}", AppConfigs.Configuration.RecordingHotKey);
+        }
+
+        if (!RegisterHotKey(AppConfigs.Configuration.MuteRecordingHotKey, HotkeyOwnerKind.Mute))
+        {
+            Log.Warning("Mute hotkey could not be registered: {hotkey}", AppConfigs.Configuration.MuteRecordingHotKey);
+        }
+    }
+
     public bool SetHotkeyCombination(HotKey hotKey, HotKeyAction action, bool force = false)
     {
         var confHotKey = action switch
@@ -244,21 +335,31 @@ public partial class AppModel
         }
 
         Log.Information("Register new hotkeys {hotkeys}", hotKey);
-        if (!RegisterHotKey(hotKey))
+        var ownerKind = action switch
+        {
+            HotKeyAction.Playback => HotkeyOwnerKind.PlaybackSwitch,
+            HotKeyAction.Recording => HotkeyOwnerKind.RecordingSwitch,
+            HotKeyAction.Mute => HotkeyOwnerKind.Mute,
+            _ => throw new ArgumentOutOfRangeException(nameof(action), action, null)
+        };
+
+        if (!RegisterHotKey(hotKey, ownerKind))
         {
             // The previous binding was never touched, so it stays in effect.
             return false;
         }
 
-        // Only unbind the previous combination when it is actually registered: a binding
-        // that failed to register at startup must not make the new one look like a failure.
-        if (confHotKey.Enabled && WindowsAPIAdapter.IsHotKeyRegistered(confHotKey))
+        // Unbind only the previous binding of THIS action: a combination that
+        // belongs to another owner (a profile, an app rule, or another global
+        // hotkey that took it first) stays registered, and one that never
+        // registered (rejected at startup) unbinds nothing without failing.
+        if (confHotKey.Enabled)
         {
             Log.Information("Unregister previous hotkeys {hotkeys}", confHotKey);
-            if (!WindowsAPIAdapter.UnRegisterHotKey(confHotKey))
+            if (!_hotkeyRegistry.Unregister(confHotKey, new HotkeyOwner(ownerKind)))
             {
                 Log.Warning("Couldn't unregister previous hotkeys {hotkeys}, rolling back {newHotkeys}", confHotKey, hotKey);
-                if (hotKey.Enabled && !WindowsAPIAdapter.UnRegisterHotKey(hotKey))
+                if (hotKey.Enabled && !_hotkeyRegistry.Unregister(hotKey, new HotkeyOwner(ownerKind)))
                     Log.Error("Couldn't roll back newly registered hotkeys {hotkeys}", hotKey);
                 return false;
             }
@@ -287,62 +388,18 @@ public partial class AppModel
         return true;
     }
 
-    private bool RegisterHotKey(HotKey hotkeys)
+    private bool RegisterHotKey(HotKey hotkeys, HotkeyOwnerKind ownerKind)
     {
-        if (!hotkeys.Enabled || WindowsAPIAdapter.RegisterHotKey(hotkeys))
+        if (!hotkeys.Enabled)
             return true;
 
-        Log.Warning("Can't register new hotkeys {hotkeys}", hotkeys);
-        ErrorTriggered?.Invoke(this,
-            new ExceptionEvent(new Exception("Impossible to register HotKey: " + hotkeys)));
+        var conflict = _hotkeyRegistry.TryRegister(hotkeys, new HotkeyOwner(ownerKind));
+        if (conflict == null)
+            return true;
+
+        Log.Warning("Can't register new hotkeys {hotkeys}: {HotkeyConflict}", hotkeys, conflict);
+        _errorEvents.Raise(new Exception(conflict));
         return false;
-    }
-
-
-    /// <summary>
-    /// Handles hotkey press events and performs the configured action for playback, recording, or mute hotkeys.
-    /// </summary>
-    /// <param name="sender">The event source.</param>
-    /// <param name="e">Key press event data whose <c>HotKey</c> is checked; unrelated hotkeys are ignored.</param>
-    private void HandleHotkeyPress(object sender, WindowsAPIAdapter.KeyPressedEventArgs e)
-    {
-        if (e.HotKey != AppConfigs.Configuration.PlaybackHotKey
-            && e.HotKey != AppConfigs.Configuration.RecordingHotKey
-            && e.HotKey != AppConfigs.Configuration.MuteRecordingHotKey)
-        {
-            Log.Debug("Not the registered Hotkeys {hotkeys}", e.HotKey);
-            return;
-        }
-
-        try
-        {
-            if (e.HotKey == AppConfigs.Configuration.PlaybackHotKey)
-            {
-                TelemetryService.AddBreadcrumb("hotkey", "PlaybackHotKey pressed");
-                CycleActiveDevice(EDataFlow.eRender);
-                TelemetryService.TrackPlaybackSwitch("hotkey");
-            }
-            else if (e.HotKey == AppConfigs.Configuration.RecordingHotKey)
-            {
-                TelemetryService.AddBreadcrumb("hotkey", "RecordingHotKey pressed");
-                CycleActiveDevice(EDataFlow.eCapture);
-                TelemetryService.TrackRecordingSwitch("hotkey");
-            }
-            else if (e.HotKey == AppConfigs.Configuration.MuteRecordingHotKey)
-            {
-                Log.Information("Mute hotkey pressed: {hotkey}", e.HotKey);
-                TelemetryService.AddBreadcrumb("hotkey", "MuteRecordingHotKey pressed");
-                var micResult = ToggleMicrophoneMute();
-                if (micResult != null)
-                {
-                    TelemetryService.TrackMicMute("hotkey", micResult.Value.IsMuted);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            ErrorTriggered?.Invoke(this, new ExceptionEvent(ex));
-        }
     }
 
     #endregion

@@ -19,12 +19,14 @@ using System.Drawing;
 using JetBrains.Annotations;
 
 using SoundSwitch.Common.Framework.Audio.Device;
+using SoundSwitch.Framework.Banner;
 using SoundSwitch.Framework.Banner.BannerDisplayInfo;
 using SoundSwitch.Framework.Banner.BannerPosition;
 using SoundSwitch.Framework.Banner.MicrophoneMute;
 using SoundSwitch.Framework.DeviceCyclerManager;
 using SoundSwitch.Framework.NotificationManager;
 using SoundSwitch.Framework.Profile;
+using SoundSwitch.Framework.Theme;
 using SoundSwitch.Framework.TrayIcon.IconChanger;
 using SoundSwitch.Framework.TrayIcon.IconDoubleClick;
 using SoundSwitch.Framework.TrayIcon.TooltipInfoManager;
@@ -73,6 +75,11 @@ public interface ISoundSwitchConfiguration : IConfiguration
     string CustomNotificationFilePath { get; set; }
     UpdateMode UpdateMode { get; set; }
     Language Language { get; set; }
+
+    /// <summary>
+    /// Which theme the application follows: the Windows app mode, or forced light/dark.
+    /// </summary>
+    ThemeMode ThemeMode { get; set; }
     TooltipInfoType TooltipInfo { get; set; }
     DeviceCyclerType CyclerType { get; set; }
     bool KeepSystrayIcon { get; set; }
@@ -82,6 +89,7 @@ public interface ISoundSwitchConfiguration : IConfiguration
     string BannerMonitorDeviceName { get; set; }
     int BannerBackgroundArgb { get; set; }
     int BannerScalePercentage { get; set; }
+    BannerStyle BannerStyle { get; set; }
 
     bool AutoAddNewConnectedDevices { get; set; }
 
@@ -105,6 +113,13 @@ public interface ISoundSwitchConfiguration : IConfiguration
     DeviceInfo MuteRecordingDevice { get; set; }
 
     bool LimitMuteBannersToTarget { get; set; }
+
+    /// <summary>
+    /// The mute action applies to every active capture endpoint instead of the configured
+    /// target or the Windows default input. The stored <see cref="MuteRecordingDevice" /> is
+    /// kept dormant while this is set.
+    /// </summary>
+    bool MuteAllMicrophones { get; set; }
 
     /// <summary>
     /// Unique ID assigned at installation
@@ -148,4 +163,11 @@ public interface ISoundSwitchConfiguration : IConfiguration
     /// Rules for per-app audio routing (App Sound Lock)
     /// </summary>
     HashSet<Model.AppSoundRule> AppSoundRules { get; set; }
+
+    /// <summary>
+    /// SoundSwitch's ownership ledger of the routes it wrote into Windows' per-app persisted
+    /// endpoint store (assignment rules and dynamic matches, design doc §6.4). Keeps track of
+    /// what to restore to the default when an assignment rule is deleted or disabled.
+    /// </summary>
+    Model.AssignmentLedgerCollection AssignmentLedger { get; set; }
 }

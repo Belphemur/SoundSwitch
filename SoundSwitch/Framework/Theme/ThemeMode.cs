@@ -1,6 +1,5 @@
 /********************************************************************
- * Copyright (C) 2015 Jeroen Pelgrims
- * Copyright (C) 2015-2017 Antoine Aflalo
+ * Copyright (C) 2015-2026 Antoine Aflalo
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -13,15 +12,20 @@
  * GNU General Public License for more details.
  ********************************************************************/
 
-using System;
-
-namespace SoundSwitch.Model;
+namespace SoundSwitch.Framework.Theme;
 
 /// <summary>
-/// Application model — composes device services, notification settings,
-/// app settings, and infrastructure. All members are declared on the
-/// focused sub-interfaces.
+/// Which theme the application follows. Persisted in
+/// <see cref="Framework.Configuration.ISoundSwitchConfiguration.ThemeMode"/>.
 /// </summary>
-public interface IAppModel : IDeviceService, INotificationSettings, IAppSettings, IAppInfrastructure, IDisposable
+public enum ThemeMode
 {
+    /// <summary>
+    /// Follow the Windows light/dark app mode (the historical behaviour).
+    /// </summary>
+    System = 0,
+
+    Light = 1,
+
+    Dark = 2,
 }

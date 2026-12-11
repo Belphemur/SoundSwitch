@@ -16,6 +16,7 @@
 using System;
 using SoundSwitch.Common.Framework.Audio.Device;
 using SoundSwitch.Framework.Telemetry;
+using SoundSwitch.Framework.Theme;
 using SoundSwitch.Framework.TrayIcon.IconDoubleClick;
 using SoundSwitch.Framework.Updater;
 using SoundSwitch.Framework.WinApi.Keyboard;
@@ -68,6 +69,12 @@ public interface IAppSettings
     UpdateMode UpdateMode { get; set; }
 
     /// <summary>
+    /// Which theme the application follows: the Windows app mode, or forced light/dark.
+    /// Takes effect after the next application start.
+    /// </summary>
+    ThemeMode ThemeMode { get; set; }
+
+    /// <summary>
     /// Sets the hotkey combination
     /// </summary>
     bool SetHotkeyCombination(HotKey hotKey, HotKeyAction action, bool force = false);
@@ -81,6 +88,12 @@ public interface IAppSettings
     /// Show microphone mute banners only for the configured mute target.
     /// </summary>
     bool LimitMuteBannersToTarget { get; set; }
+
+    /// <summary>
+    /// The mute action applies to every active capture endpoint. The stored
+    /// <see cref="MuteRecordingDevice" /> is kept dormant while this is set.
+    /// </summary>
+    bool MuteAllMicrophones { get; set; }
 
     /// <summary>
     /// For the app to check for update

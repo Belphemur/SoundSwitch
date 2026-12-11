@@ -43,7 +43,7 @@ public class NotificationManager(INotificationSettings notificationSettings, IAp
     private INotification _switchDeviceNotification;
     private INotification _switchProfileNotification;
     private INotification _microphoneMuteNotification;
-    private readonly NotificationFactory _notificationFactory = new();
+    private readonly NotificationFactory _notificationFactory = new(notificationSettings, deviceService);
     private bool _disposed;
 
     public void Init()
@@ -66,11 +66,6 @@ public class NotificationManager(INotificationSettings notificationSettings, IAp
         ApplyConfigurationChanges(_switchDeviceNotification, e);
         ApplyConfigurationChanges(_switchProfileNotification, e);
         ApplyConfigurationChanges(_microphoneMuteNotification, e);
-
-        // Leaving the persistent mute style must dismiss banners that are already pinned on
-        // screen; otherwise they would stay visible until the next mute-target or device event.
-        if (e.PrevMicrophoneMuteBanner == MicrophoneMute.Persistent && e.NewMicrophoneMuteBanner != MicrophoneMute.Persistent)
-            ((NotificationBanner)_notificationFactory.Get(NotificationType.BannerNotification)).ClearPersistentMuteBanners();
     }
 
     private void ModelOnCustomSoundChanged(object sender, CustomSoundChangedEvent customSoundChangedEvent)
@@ -147,15 +142,6 @@ public class NotificationManager(INotificationSettings notificationSettings, IAp
         _lastDeviceId = deviceDefaultChangedEvent.DeviceId;
     }
 
-    private DeviceFullInfo? CheckDeviceAvailable(DeviceInfo deviceInfo)
-    {
-        return deviceInfo.Type switch
-        {
-            EDataFlow.eCapture => deviceService.AvailableRecordingDevices.FirstOrDefault(info => info.Equals(deviceInfo)),
-            _ => deviceService.AvailablePlaybackDevices.FirstOrDefault(info => info.Equals(deviceInfo))
-        };
-    }
-
     /// <summary>
     /// Notify on Profile changed
     /// </summary>
@@ -170,18 +156,17 @@ public class NotificationManager(INotificationSettings notificationSettings, IAp
     }
 
     /// <summary>
-    /// Notify on App Rule matched
+    /// Notify on App Rule matched. The devices are the ones the switch itself resolved
+    /// (against the active devices, not the switcher selection), so a rule targeting a
+    /// device outside the selection still gets a named notification.
     /// </summary>
-    public void NotifyAppRuleMatched(AppSoundRule rule, AppSoundRuleDevicePair pair, uint processId)
+    public void NotifyAppRuleMatched(AppSoundRule rule, AppSoundRuleDevicePair pair, string processName, DeviceFullInfo? playback, DeviceFullInfo? recording, IReadOnlyCollection<EDataFlow> flowsWritten, uint processId)
     {
         if (rule.Notify)
         {
             var icon = GetIconForRule(rule, processId);
-            
-            var playback = AppRuleDeviceResolver.Resolve(pair.Playback, deviceService);
-            var recording = AppRuleDeviceResolver.Resolve(pair.Recording, deviceService);
-            
-            _switchProfileNotification.NotifyAppRuleMatched(rule, playback, recording, icon, processId);
+
+            _switchProfileNotification.NotifyAppRuleMatched(rule, pair, processName, playback, recording, flowsWritten, icon, processId);
         }
     }
 
@@ -193,6 +178,17 @@ public class NotificationManager(INotificationSettings notificationSettings, IAp
     public void NotifyAppRuleNoProcess(AppSoundRule rule)
     {
         _switchProfileNotification.NotifyAppRuleNoProcess(rule);
+    }
+
+    /// <summary>
+    /// Notify that an App Rule hotkey was pressed but none of the rule's devices is available.
+    /// Like <see cref="NotifyAppRuleNoProcess"/> this intentionally ignores
+    /// <see cref="AppSoundRule.Notify"/>: it is an error the user must see, and it still
+    /// follows the global notification type.
+    /// </summary>
+    public void NotifyAppRuleNoDevice(AppSoundRule rule)
+    {
+        _switchProfileNotification.NotifyAppRuleNoDevice(rule);
     }
 
     private Bitmap GetIconForRule(AppSoundRule rule, uint processId)
@@ -241,7 +237,7 @@ public class NotificationManager(INotificationSettings notificationSettings, IAp
 
         if (icon == null)
         {
-            var device = profile.Devices.Select(wrapper => CheckDeviceAvailable(wrapper.DeviceInfo)).FirstOrDefault(info => info != null);
+            var device = profile.Devices.Select(wrapper => DeviceResolver.Resolve(wrapper.DeviceInfo, deviceService)).FirstOrDefault(info => info != null);
             if (device != null)
             {
                 using var iconHandle = device.LargeIcon;
@@ -278,16 +274,12 @@ public class NotificationManager(INotificationSettings notificationSettings, IAp
     /// <summary>
     /// Reconciles the persistent mute banners after the mute target or banner scope changed.
     /// </summary>
-    /// <param name="inScopeMicrophoneIds">Identifiers of the microphones that remain in scope</param>
-    /// <param name="mutedInScopeMicrophones">In-scope microphones that are currently muted</param>
-    public void SyncMuteBanners(IReadOnlyCollection<string> inScopeMicrophoneIds,
-        IReadOnlyCollection<(string Id, string Name)> mutedInScopeMicrophones)
+    /// <param name="getInScopeMicrophones">Reads current scoped states when the UI thread applies the refresh</param>
+    public void SyncMuteBanners(Func<IReadOnlyCollection<(string Id, string Name, bool IsMuted)>> getInScopeMicrophones)
     {
         var banner = (NotificationBanner)_notificationFactory.Get(NotificationType.BannerNotification);
-        if (MicrophoneMuteNotificationIsBanner)
-            banner.SyncMuteBanners(inScopeMicrophoneIds, mutedInScopeMicrophones);
-        else
-            banner.ClearPersistentMuteBanners();
+        // The notification type may also change before a background refresh reaches the UI.
+        banner.SyncMuteBanners(() => MicrophoneMuteNotificationIsBanner ? getInScopeMicrophones() : []);
     }
 
     public void Dispose()

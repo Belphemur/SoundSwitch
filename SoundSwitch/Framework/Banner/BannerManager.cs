@@ -14,6 +14,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Serilog;
 
@@ -26,10 +27,10 @@ namespace SoundSwitch.Framework.Banner;
 /// <summary>
 /// Class to manage the banners. This class is the entrypoint to show a notification banner.
 /// </summary>
-public class BannerManager
+public class BannerManager(INotificationSettings notificationSettings)
 {
     private static System.Threading.SynchronizationContext _syncContext;
-    private readonly Dictionary<Guid, BannerForm> _bannerForms = new();
+    private readonly List<BannerForm> _bannerForms = new();
     private BannerForm _singleBanner;
     private BannerForm _customPositionBanner;
     private const int SPACING = 10;
@@ -56,7 +57,7 @@ public class BannerManager
             return;
         }
 
-        if (AppModel.Instance.MaxNumberNotification > 1)
+        if (notificationSettings.MaxNumberNotification > 1)
         {
             MultipleBannerShow(data);
             return;
@@ -66,11 +67,25 @@ public class BannerManager
         {
             if (_singleBanner == null)
             {
-                _singleBanner = new BannerForm();
+                _singleBanner = BannerForm.Factory(notificationSettings);
                 _singleBanner.Disposed += (s, e) => { _singleBanner = null; };
             }
 
             _singleBanner.SetData(data);
+        }, null);
+    }
+
+    internal void RemoveMicrophoneNotifications(string microphoneId)
+    {
+        if (_syncContext == null || string.IsNullOrEmpty(microphoneId)) return;
+
+        _syncContext.Send(_ =>
+        {
+            foreach (var banner in _bannerForms.Append(_singleBanner).ToArray())
+            {
+                if (banner != null && string.Equals(banner.MicrophoneId, microphoneId, StringComparison.OrdinalIgnoreCase))
+                    banner.Dispose();
+            }
         }, null);
     }
 
@@ -80,7 +95,7 @@ public class BannerManager
         {
             if (_customPositionBanner == null)
             {
-                _customPositionBanner = new BannerForm();
+                _customPositionBanner = BannerForm.Factory(notificationSettings);
                 _customPositionBanner.Disposed += (s, e) => { _customPositionBanner = null; };
             }
 
@@ -93,16 +108,32 @@ public class BannerManager
         // Execute the banner in the context of the UI thread
         _syncContext.Send(_ =>
         {
-            var banner = new BannerForm();
-            banner.Disposed += (s, e) => { _bannerForms.Remove(banner.Id); };
-            banner.SetData(data);
-            foreach (var bannerForm in _bannerForms.Values)
+            var banner = BannerForm.Factory(notificationSettings);
+            banner.Disposed += (s, e) =>
             {
-                bannerForm.UpdateLocationOpacity(banner.Height + SPACING,  0.10, 100/AppModel.Instance.MaxNumberNotification);
+                _bannerForms.Remove(banner);
+                RearrangeBanners();
+            };
+            banner.SetData(data);
+            foreach (var bannerForm in _bannerForms.ToArray())
+            {
+                bannerForm.UpdateLocationOpacity(banner.Height + SPACING,  0.10, 100/notificationSettings.MaxNumberNotification);
             }
 
-            _bannerForms.Add(banner.Id, banner);
+            _bannerForms.Add(banner);
+            banner.SizeChanged += (_, _) => RearrangeBanners();
         }, null);
+    }
+
+    private void RearrangeBanners()
+    {
+        var offset = 0;
+        foreach (var banner in _bannerForms.ToArray().Reverse())
+        {
+            if (banner.IsDisposed) continue;
+            banner.UpdatePosition(offset);
+            offset += banner.Height + SPACING;
+        }
     }
 
     /// <summary>

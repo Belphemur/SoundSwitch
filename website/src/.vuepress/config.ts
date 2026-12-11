@@ -69,7 +69,7 @@ export default defineUserConfig({
       {
         text: "Configuration",
         children: [
-          { text: "General", link: "/configuration/general.md" },
+          { text: "General", link: "/configuration/general/" },
           { text: "Playback", link: "/configuration/playback.md" },
           { text: "Recording", link: "/configuration/recording.md" },
           { text: "Notifications", link: "/configuration/notifications.md" },
@@ -113,7 +113,16 @@ export default defineUserConfig({
           text: "Configuration",
           children: [
             { text: "Overview", link: "/configuration/README.md" },
-            { text: "General", link: "/configuration/general.md" },
+            {
+              text: "General",
+              collapsible: true,
+              children: [
+                { text: "Overview", link: "/configuration/general/" },
+                { text: "Behavior and audio", link: "/configuration/general/behavior.md" },
+                { text: "Update settings", link: "/configuration/general/updates.md" },
+                { text: "Language and theme", link: "/configuration/general/language-theme.md" },
+              ],
+            },
             { text: "Playback", link: "/configuration/playback.md" },
             { text: "Recording", link: "/configuration/recording.md" },
             { text: "Notifications", link: "/configuration/notifications.md" },
@@ -197,7 +206,7 @@ export default defineUserConfig({
     lastUpdated: true,
     contributors: false,
     footer:
-      'Released under the <a href="https://github.com/Belphemur/SoundSwitch/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">GNU GPL v3 License</a>. ' +
+      'Released under the <a href="https://github.com/Belphemur/SoundSwitch/blob/master/LICENSE.txt" target="_blank" rel="noopener noreferrer">GNU GPL v3 License</a>. ' +
       'Copyright © 2014–present <a href="https://github.com/Belphemur" target="_blank" rel="noopener noreferrer">Antoine Aflalo</a> &amp; <a href="/contributors.html">contributors</a>.',
     displayFooter: true,
     plugins: {
