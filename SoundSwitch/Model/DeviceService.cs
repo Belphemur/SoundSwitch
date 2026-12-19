@@ -103,11 +103,22 @@ public class DeviceService : IDeviceService
         }
     }
 
-    public IEnumerable<DeviceFullInfo> AvailablePlaybackDevices =>
-        _audioDeviceLister.GetDevices(EDataFlow.eRender, EDeviceState.Active).IntersectWith(SelectedDevices);
+    public IEnumerable<DeviceFullInfo> AvailablePlaybackDevices => GetSelectedActiveDevices(EDataFlow.eRender);
 
-    public IEnumerable<DeviceFullInfo> AvailableRecordingDevices =>
-        _audioDeviceLister.GetDevices(EDataFlow.eCapture, EDeviceState.Active).IntersectWith(SelectedDevices);
+    public IEnumerable<DeviceFullInfo> AvailableRecordingDevices => GetSelectedActiveDevices(EDataFlow.eCapture);
+
+    /// <summary>
+    /// The devices the user can select, as listed in the settings.
+    /// </summary>
+    private DeviceReadOnlyCollection<DeviceFullInfo> GetSelectableDevices(EDataFlow type) =>
+        _audioDeviceLister.GetDevices(type, EDeviceState.Active | EDeviceState.Unplugged);
+
+    /// <summary>
+    /// Resolve the selection before filtering on the state: an unplugged selected device must not
+    /// resolve by name to an identical unit that is active but not selected.
+    /// </summary>
+    private IEnumerable<DeviceFullInfo> GetSelectedActiveDevices(EDataFlow type) =>
+        GetSelectableDevices(type).IntersectWith(SelectedDevices).Where(device => device.State == EDeviceState.Active);
 
     public event EventHandler<DeviceListChanged> SelectedDeviceChanged;
     public event EventHandler<DeviceDefaultChangedEvent> DefaultDeviceChanged;
@@ -218,8 +229,7 @@ public class DeviceService : IDeviceService
         bool result;
         try
         {
-            var liveDevices = _audioDeviceLister.GetDevices(device.Type, EDeviceState.Active | EDeviceState.Unplugged);
-            result = SelectedDevices.RemoveResolvingTo(device, liveDevices);
+            result = SelectedDevices.RemoveResolvingTo(device, GetSelectableDevices(device.Type));
             AppConfigs.Configuration.SelectedDevices = SelectedDevices.ToHashSet();
         }
         catch (ArgumentException)
