@@ -1325,7 +1325,7 @@ public sealed partial class SettingsForm : Form
 
     #region Device List Playback
 
-    private void PopulateAudioList(ListView listView, IEnumerable<DeviceInfo> selectedDevices, IEnumerable<DeviceFullInfo> audioDevices)
+    private void PopulateAudioList(ListView listView, IEnumerable<DeviceInfo> selectedDevices, DeviceReadOnlyCollection<DeviceFullInfo> audioDevices)
     {
         try
         {
@@ -1338,12 +1338,13 @@ public sealed partial class SettingsForm : Form
             };
 
             listView.Columns.Add("Device", -3, HorizontalAlignment.Center);
+            var selectedIds = audioDevices.IntersectWith(selectedDevices).Select(device => device.Id).ToHashSet();
             var items =
                 audioDevices.Select(device =>
                     {
                         AddDeviceIconSmallImage(device, listView);
 
-                        return GenerateListViewItem(device, selectedDevices, listView);
+                        return GenerateListViewItem(device, selectedIds.Contains(device.Id), listView);
                     })
                     .OrderBy(item => item.Text);
             listView.Items.AddRange(items.ToArray());
@@ -1370,10 +1371,10 @@ public sealed partial class SettingsForm : Form
     /// Using the information of the AudioDeviceWrapper, generate a ListViewItem
     /// </summary>
     /// <param name="device"></param>
-    /// <param name="selected"></param>
+    /// <param name="isSelected"></param>
     /// <param name="listView"></param>
     /// <returns></returns>
-    private ListViewItem GenerateListViewItem(DeviceFullInfo device, IEnumerable<DeviceInfo> selected, ListView listView)
+    private ListViewItem GenerateListViewItem(DeviceFullInfo device, bool isSelected, ListView listView)
     {
         var listViewItem = new ListViewItem
         {
@@ -1381,7 +1382,6 @@ public sealed partial class SettingsForm : Form
             ImageKey = device.IconPath,
             Tag = device
         };
-        var isSelected = selected.Contains(device);
         if (device.State == EDeviceState.Active && isSelected)
             listViewItem.Group = listView.Groups["selectedGroup"];
         else
