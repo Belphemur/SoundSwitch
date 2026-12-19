@@ -7,10 +7,14 @@ using SoundSwitch.Common.Framework.Audio.Device;
 
 namespace SoundSwitch.Common.Framework.Audio.Collection;
 
+/// <summary>
+/// Devices keyed by their endpoint id. Identical units share a <see cref="DeviceInfo.NameClean"/>,
+/// so membership never relies on the name: recognizing a stored device whose id changed needs the
+/// live devices, see <see cref="DeviceReadOnlyCollection{T}.Match"/>.
+/// </summary>
 public class DeviceCollection<T> : ICollection<T> where T : DeviceInfo
 {
     private readonly Dictionary<string, T> _byId = new();
-    private readonly Dictionary<string, T> _byName = new();
 
     public DeviceCollection(IEnumerable<T> deviceInfos)
     {
@@ -22,17 +26,8 @@ public class DeviceCollection<T> : ICollection<T> where T : DeviceInfo
             }
 
             _byId[item.Id] = item;
-            _byName[GetNameKey(item)] = item;
         }
     }
-
-    /// <summary>
-    /// Generate a key that merge together the type of device and their name.
-    /// </summary>
-    /// <remarks>Recording and Playback device can share the same name, this is done to avoid conflict between the two</remarks>
-    /// <param name="item"></param>
-    /// <returns></returns>
-    private string GetNameKey(T item) => $"{item.Type}-{item.NameClean}";
 
     public IEnumerator<T> GetEnumerator()
     {
@@ -52,13 +47,11 @@ public class DeviceCollection<T> : ICollection<T> where T : DeviceInfo
         }
 
         _byId[item.Id] = item;
-        _byName[GetNameKey(item)] = item;
     }
 
     public void Clear()
     {
         _byId.Clear();
-        _byName.Clear();
     }
 
     public bool Contains(T item)
@@ -68,7 +61,7 @@ public class DeviceCollection<T> : ICollection<T> where T : DeviceInfo
             throw new ArgumentNullException();
         }
 
-        return _byId.ContainsKey(item.Id) || _byName.ContainsKey(GetNameKey(item));
+        return _byId.ContainsKey(item.Id);
     }
 
     public void CopyTo(T[] array, int arrayIndex)
@@ -83,24 +76,26 @@ public class DeviceCollection<T> : ICollection<T> where T : DeviceInfo
             throw new ArgumentNullException();
         }
 
-        var removeId = _byId.Remove(item.Id, out var removedById);
-        var removeName = _byName.Remove(GetNameKey(item), out var removedByName);
+        return _byId.Remove(item.Id);
+    }
 
-        //If we found it by name, remove it also with it's id
-        //this avoid the case that a device is removed because of name matching
-        //but it's still used since we iterate the _byId
-        if (removeName)
+    /// <summary>
+    /// Remove the device and every stored entry that resolves to it among the live devices, so an
+    /// entry saved under a previous id can't keep the device selected.
+    /// </summary>
+    public bool RemoveResolvingTo<TLive>(TLive device, DeviceReadOnlyCollection<TLive> liveDevices) where TLive : DeviceInfo
+    {
+        var ids = _byId.Values
+            .Where(stored => stored.Id == device.Id || liveDevices.Match(stored).Device?.Id == device.Id)
+            .Select(stored => stored.Id)
+            .ToList();
+
+        foreach (var id in ids)
         {
-            _byId.Remove(removedByName.Id);
+            _byId.Remove(id);
         }
 
-        //Same thing if we removed it by ID, try to remove from the name in case the name had changed
-        if (removeId)
-        {
-            _byName.Remove(GetNameKey(removedById));
-        }
-
-        return removeId || removeName;
+        return ids.Count > 0;
     }
 
     public int Count => _byId.Count;

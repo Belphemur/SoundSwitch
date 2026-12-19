@@ -218,7 +218,8 @@ public class DeviceService : IDeviceService
         bool result;
         try
         {
-            result = SelectedDevices.Remove(device);
+            var liveDevices = _audioDeviceLister.GetDevices(device.Type, EDeviceState.Active | EDeviceState.Unplugged);
+            result = SelectedDevices.RemoveResolvingTo(device, liveDevices);
             AppConfigs.Configuration.SelectedDevices = SelectedDevices.ToHashSet();
         }
         catch (ArgumentException)
