@@ -7,7 +7,7 @@ description: Rename audio devices or change their icon directly from SoundSwitch
 
 ## Why rename a device?
 
-When two devices share the same name (for example, two identical monitors with built-in speakers), Windows can't tell them apart, and neither can SoundSwitch. Renaming one of them solves the problem.
+When two devices share the same name (for example, two identical USB dongles, or two identical monitors with built-in speakers), you can select each one separately in SoundSwitch, but both show up under the same name. Renaming one of them makes it easy to see which is which, and helps SoundSwitch recognize the right one if Windows gives it a new identifier, for example after you plug it into another USB port.
 
 ## How to rename
 
