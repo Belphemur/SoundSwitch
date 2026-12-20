@@ -14,7 +14,7 @@ namespace SoundSwitch.IPC.Pipe;
 
 public static class NamedPipe
 {
-    private static readonly MessagePackSerializerOptions SerializerOptions = MessagePackSerializerOptions.Standard;
+    private static readonly MessagePackSerializerOptions SerializerOptions = MessagePackSerializerOptions.Default;
     private static NamedPipeClientStream? _clientStream;
     private static string? _clientPipeName;
     private const int CONNECTION_TIMEOUT = 5000; // 5 seconds
@@ -44,7 +44,7 @@ public static class NamedPipe
                 await _clientStream.ConnectAsync(CONNECTION_TIMEOUT, token);
 
             // Write with length prefix
-            var buffer = MessagePackSerializer.Serialize(request, SerializerOptions, token);
+            var buffer = MessagePackSerializer.Serialize(request, SerializerOptions);
             var length = BitConverter.GetBytes(buffer.Length);
             await _clientStream.WriteAsync(length, token);
             await _clientStream.WriteAsync(buffer, token);
@@ -62,7 +62,7 @@ public static class NamedPipe
             var responseBuffer = new byte[responseLength];
             await ReadExactAsync(_clientStream, responseBuffer, 0, responseLength, token);
 
-            var response = MessagePackSerializer.Deserialize<IPipeMessage>(responseBuffer, SerializerOptions, token);
+            var response = MessagePackSerializer.Deserialize<IPipeMessage>(responseBuffer.AsSpan(), SerializerOptions);
             if (response == null)
             {
                 throw new InvalidOperationException("Received null response from server");
@@ -202,7 +202,7 @@ public static class NamedPipe
 
                 // Pause the idle timeout while the request is being processed
                 cts.CancelAfter(Timeout.InfiniteTimeSpan);
-                var request = MessagePackSerializer.Deserialize<IPipeMessage>(messageBuffer, SerializerOptions, token);
+                var request = MessagePackSerializer.Deserialize<IPipeMessage>(messageBuffer.AsSpan(), SerializerOptions);
                 logger.Verbose("Message {MessageType} received", request.GetType().Name);
 
                 var response = await ProcessRequestAsync(request, token);
