@@ -12,15 +12,18 @@
     "preview": "npm run docs:build && wrangler dev"
   },
   "dependencies": {
-    "@vuepress/bundler-vite": "2.0.0-rc.31",
-    "sass-embedded": "^1.100.0",
+    "@vuepress/bundler-vite": "2.0.0-rc.33",
+    "sass-embedded": "^2.2.0",
     "vue": "^3.5.40",
-    "vuepress": "2.0.0-rc.31",
-    "vuepress-theme-hope": "2.0.0-rc.110"
+    "vuepress": "2.0.0-rc.33",
+    "vuepress-theme-hope": "2.0.0-rc.112"
   },
   "devDependencies": {
-    "@vuepress/plugin-llms": "2.0.0-rc.137",
-    "@vuepress/plugin-slimsearch": "2.0.0-rc.134",
+    "@vuepress/plugin-llms": "2.0.0-rc.144",
+    "@vuepress/plugin-slimsearch": "2.0.0-rc.144",
     "wrangler": "^4.114.0"
+  },
+  "overrides": {
+    "sass-embedded": "$sass-embedded"
   }
 }

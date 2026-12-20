@@ -37,7 +37,7 @@ export default defineUserConfig({
       `,
     ],
   ],
-  bundler: viteBundler(),
+  bundler: viteBundler({ viteOptions: { ssr: { noExternal: true } } }),
   plugins: [
     llmsPlugin({
       domain: SITE_HOSTNAME,
