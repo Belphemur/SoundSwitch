@@ -16,6 +16,7 @@ Answers to the most common questions, collected over the years from the [GitHub 
 ## Devices
 
 - [How do I rename a device or change its icon?](./rename-device.md)
+- [Why can't I select two identical devices separately?](./identical-devices.md)
 
 ## Profiles
 
