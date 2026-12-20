@@ -180,6 +180,17 @@ public class NotificationManager(INotificationSettings notificationSettings, IAp
         _switchProfileNotification.NotifyAppRuleNoProcess(rule);
     }
 
+    /// <summary>
+    /// Notify that an App Rule hotkey was pressed but none of the rule's devices is available.
+    /// Like <see cref="NotifyAppRuleNoProcess"/> this intentionally ignores
+    /// <see cref="AppSoundRule.Notify"/>: it is an error the user must see, and it still
+    /// follows the global notification type.
+    /// </summary>
+    public void NotifyAppRuleNoDevice(AppSoundRule rule)
+    {
+        _switchProfileNotification.NotifyAppRuleNoDevice(rule);
+    }
+
     private Bitmap GetIconForRule(AppSoundRule rule, uint processId)
     {
         if (!_switchProfileNotification.SupportIcon)

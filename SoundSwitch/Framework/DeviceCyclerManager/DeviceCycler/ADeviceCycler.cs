@@ -12,6 +12,7 @@
 * GNU General Public License for more details.
 ********************************************************************/
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -27,7 +28,7 @@ using SoundSwitch.UI.Menu;
 
 namespace SoundSwitch.Framework.DeviceCyclerManager.DeviceCycler;
 
-public abstract class ADeviceCycler(IAppSettings appSettings) : IDeviceCycler
+public abstract class ADeviceCycler(IAppSettings appSettings, DeviceUsability deviceUsability) : IDeviceCycler
 {
     public abstract DeviceCyclerType TypeEnum { get; }
     public abstract string Label { get; }
@@ -81,8 +82,20 @@ public abstract class ADeviceCycler(IAppSettings appSettings) : IDeviceCycler
     {
         using var currentDefaultDevice = AudioSwitcher.Instance.GetDefaultAudioEndpoint(type, ERole.eConsole);
         var defaultDev = currentDefaultDevice ?? audioDevices.Last();
-        var next = audioDevices.SkipWhile((device, _) => device.Id != defaultDev.Id).Skip(1).FirstOrDefault() ?? audioDevices[0];
-        return next;
+        return GetNextUsableDevice(audioDevices, defaultDev.Id);
+    }
+
+    /// <summary>
+    /// Ring-advance from the current default to the next device the shared
+    /// <see cref="DeviceUsability"/> predicate accepts, wrapping at the end. A current default
+    /// that isn't part of the list starts the walk at the first entry, as before. Protected so
+    /// tests can drive the selection without audio hardware.
+    /// </summary>
+    protected DeviceInfo GetNextUsableDevice(DeviceInfo[] audioDevices, string currentDefaultId)
+    {
+        var currentIndex = Array.FindIndex(audioDevices, device => device.Id == currentDefaultId);
+        var nextIndex = CycleSelector.NextUsableIndex(audioDevices, currentIndex, deviceUsability.IsUsable) ?? 0;
+        return audioDevices[nextIndex];
     }
 
     /// <summary>

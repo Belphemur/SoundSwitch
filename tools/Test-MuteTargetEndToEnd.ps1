@@ -17,11 +17,20 @@
          flips the state on it.
       5. Switches the target back to "Windows default input" and verifies the CLI
          reports the Windows default input again and the stored target is cleared.
-      6. Simulates a target that is unavailable (a device snapshot that matches no
+      6. Snapshots every active capture endpoint's mute state by endpoint ID
+         through tools/TestMicrophoneControl (no running app needed), selects the
+         "All microphones" entry, verifies the flag is persisted, the CLI reports
+         the all-microphones aggregate state, and toggling flips that aggregate;
+         then returns to the default input and verifies the flag cleared. The
+         finally restores each endpoint's snapshotted mute state by ID — two
+         toggles do not restore mixed starting states on their own. The restore
+         goes through the independent endpoint helper, so it still runs after the
+         app stopped or failed to restart.
+      7. Simulates a target that is unavailable (a device snapshot that matches no
          connected endpoint), restarts the app, and verifies the mute action falls
          back to the Windows default input while the selection is still kept in the
          configuration so it resumes when the device returns.
-      7. Restores the original configuration and stops the app it launched.
+      8. Restores the original configuration and stops the app it launched.
 
     Steps 3-5 need at least one usable microphone. Use -TargetName to pick a specific
     one by name; by default the first microphone that differs from the current
@@ -242,6 +251,47 @@ if (-not $cliExe) { throw 'SoundSwitch.CLI.exe not found. Build first or drop -N
 $cli = $cliExe.FullName
 $launched = $false
 
+# --- Independent endpoint helper ----------------------------------------------------
+
+# The per-device mute snapshot and restore must not depend on a running instance: when the
+# app stopped or failed to restart, a label-based restore through the control script only
+# warned and skipped, leaving the microphones in the state the all-microphones toggles left
+# them. The helper addresses endpoints by ID and never falls back to another device. Build it
+# even with -NoBuild, which only reuses the app binaries.
+Write-Host 'Building the microphone control helper...' -ForegroundColor Cyan
+& dotnet build (Join-Path $PSScriptRoot 'TestMicrophoneControl\TestMicrophoneControl.csproj') -c Debug --nologo -v minimal
+if ($LASTEXITCODE -ne 0) { throw 'Microphone control helper build failed.' }
+$microphoneHelper = Resolve-TestExecutable -Project 'tools\TestMicrophoneControl' -FileName 'TestMicrophoneControl.dll'
+if (-not $microphoneHelper) { throw 'TestMicrophoneControl.dll was not found after building the helper.' }
+
+function Invoke-MicrophoneControl {
+    param([Parameter(Mandatory = $true)][string[]]$Arguments)
+
+    $output = & dotnet $microphoneHelper.FullName @Arguments 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw "Microphone control '$($Arguments -join ' ')' failed with exit code $LASTEXITCODE`: $output"
+    }
+    $json = ($output | Out-String).Trim()
+    if (-not $json) { return $null }
+    return ($json | ConvertFrom-Json)
+}
+
+# Every active capture endpoint with its endpoint ID and current mute state — the same set the
+# all-microphones toggle acts on. An endpoint whose state cannot be read keeps IsMuted = $null so
+# the caller can refuse a partial snapshot instead of restoring only the readable endpoints.
+function Get-EndpointMuteStates {
+    $states = @(Invoke-MicrophoneControl -Arguments @('list') | Where-Object { $_ })
+    foreach ($state in $states) {
+        $isMuted = if ($null -eq $state.isMuted) { $null } else { [bool]$state.isMuted }
+        [pscustomobject]@{ Id = $state.id; Name = $state.name; IsMuted = $isMuted; Error = $state.error }
+    }
+}
+
+# Per-endpoint mute states captured before the all-microphones section: its toggles flatten
+# every microphone to one state, so the finally restores each endpoint's original state.
+# The config-file restore alone cannot bring per-device mute states back.
+$muteSnapshot = @()
+
 try {
     # --- Start / attach -------------------------------------------------------------
 
@@ -332,6 +382,59 @@ try {
     Write-Host "  Default input: $($default.Name)"
     Assert-True -Condition ($default.Name.Length -gt 0) -Message 'The mute command reports the Windows default input again'
 
+    # --- Snapshot per-device mute states ---------------------------------------------
+
+    # The all-microphones toggles below flatten every microphone to the same state; capture
+    # each endpoint's current mute state so the finally can restore it even when the section
+    # fails part-way through. The snapshot is keyed by endpoint ID, not by the visible label:
+    # two endpoints can share a label, and the restore must not depend on a running instance.
+    Write-Host ''
+    Write-Host 'Snapshotting per-device mute states' -ForegroundColor Cyan
+    $muteSnapshot = @(Get-EndpointMuteStates)
+    # The all-microphones toggle writes EVERY active endpoint, so a partial snapshot would leave an
+    # endpoint changed with no recorded state to restore (and the aggregate assertions could still
+    # pass). Abort before the first toggle when any starting state is unknown.
+    $unknownStates = @($muteSnapshot | Where-Object { $null -eq $_.IsMuted })
+    if ($unknownStates.Count -gt 0) {
+        $unknown = ($unknownStates | ForEach-Object { "'$($_.Name)' ($($_.Error))" }) -join ', '
+        throw "Refusing to run the all-microphones section: the starting mute state of $unknown could not be read, so it could not be restored."
+    }
+    if ($muteSnapshot.Count -eq 0) {
+        throw 'No active capture endpoint could be snapshotted; refusing to run the all-microphones section.'
+    }
+    Write-Host "  Snapshotted $($muteSnapshot.Count) microphone(s)."
+
+    # --- Mute all microphones --------------------------------------------------------
+
+    Write-Host ''
+    Write-Host 'Mute-all microphones mode' -ForegroundColor Cyan
+    & $ControlScript -MuteTarget 'All microphones' -NoBuild -TimeoutSeconds $TimeoutSeconds
+    if ($LASTEXITCODE -ne 0) { throw 'Selecting the all-microphones entry failed.' }
+
+    $configAll = Read-Config
+    Assert-True -Condition ($configAll.PSObject.Properties.Name -contains 'MuteAllMicrophones') -Message 'The mute-all flag is persisted'
+    if (-not ($configAll.PSObject.Properties.Name -contains 'MuteAllMicrophones')) {
+        throw 'Cannot continue: the mute-all flag was not persisted.'
+    }
+    Assert-True -Condition ($configAll.MuteAllMicrophones) -Message 'Selecting All microphones turns the flag on'
+
+    $allReport = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute')
+    Assert-Equal -Expected 'All microphones' -Actual $allReport.Name -Message 'The mute command reports the all-microphones mode'
+
+    $allToggled = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute -t')
+    Assert-True -Condition ($allToggled.IsMuted -ne $allReport.IsMuted) -Message 'Toggling flips the aggregate all-microphones state'
+    Assert-Equal -Expected 'All microphones' -Actual $allToggled.Name -Message 'Toggling stays in the all-microphones mode'
+
+    $allRestored = Get-MuteState -CliOutput (Invoke-Cli -CliExe $cli -Command 'mute -t')
+    Assert-Equal -Expected $allReport.IsMuted -Actual $allRestored.IsMuted -Message 'Toggling back restores the aggregate state'
+
+    # Back to the default input: the flag clears and no target stays stored.
+    & $ControlScript -MuteTarget 'Windows default input' -NoBuild -TimeoutSeconds $TimeoutSeconds
+    if ($LASTEXITCODE -ne 0) { throw 'Selecting the default input failed.' }
+    $configAfterAll = Read-Config
+    Assert-True -Condition (-not $configAfterAll.MuteAllMicrophones) -Message 'Choosing the default input clears the mute-all flag'
+    Assert-True -Condition (-not (Test-ConfigHasTarget $configAfterAll)) -Message 'The default input keeps the stored target cleared'
+
     # --- Unavailable target falls back but keeps the selection ----------------------
 
     if (-not $SkipUnavailableTargetTest) {
@@ -378,6 +481,51 @@ try {
     }
 }
 finally {
+    # --- Restore the per-device mute states ------------------------------------------
+
+    # The all-microphones toggles flatten per-device states; restoring the configuration
+    # file does not bring them back. Guarded: a restore failure must not mask the primary
+    # result, so each step is isolated and only warns.
+    if ($muteSnapshot.Count -gt 0) {
+        Write-Host 'Restoring per-device mute states...' -ForegroundColor DarkGray
+
+        # Leaving the all-microphones mode needs the running app; restoring the endpoint states
+        # does not. The helper writes the snapshotted endpoint IDs directly and never falls
+        # back to another device, so the machine is left unchanged even when the app stopped or
+        # failed to restart above — a label-based restore through the control script would only
+        # have warned and skipped in that case.
+        try {
+            & $ControlScript -MuteTarget 'Windows default input' -NoBuild -NoLaunch -TimeoutSeconds $TimeoutSeconds *> $null
+        }
+        catch {
+            Write-Warning "Could not leave the all-microphones mode before restoring device states."
+        }
+
+        foreach ($entry in @($muteSnapshot)) {
+            try {
+                $targetLiteral = if ($entry.IsMuted) { 'true' } else { 'false' }
+                $restored = Invoke-MicrophoneControl -Arguments @('set', $entry.Id, $targetLiteral)
+
+                # The helper refuses an endpoint that disconnected meanwhile (no fallback to
+                # another device), and reports the state it actually left the endpoint in.
+                if ($restored.id -ne $entry.Id -or [bool]$restored.isMuted -ne $entry.IsMuted) {
+                    Write-Warning "Restoring '$($entry.Name)' did not stick: expected muted=$($entry.IsMuted), got muted=$($restored.isMuted)."
+                }
+            }
+            catch {
+                Write-Warning "Could not restore the mute state of '$($entry.Name)' ($($entry.Id)): $($_.Exception.Message)"
+            }
+        }
+
+        # Leave the target where the completed section would have left it.
+        try {
+            & $ControlScript -MuteTarget 'Windows default input' -NoBuild -NoLaunch -TimeoutSeconds $TimeoutSeconds *> $null
+        }
+        catch {
+            Write-Warning "Could not return the mute target to the Windows default input."
+        }
+    }
+
     # --- Restore configuration ------------------------------------------------------
 
     if ($hadConfig -and (Test-Path $BackupPath)) {

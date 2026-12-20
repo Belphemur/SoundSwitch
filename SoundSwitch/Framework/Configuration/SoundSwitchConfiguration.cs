@@ -132,6 +132,13 @@ public class SoundSwitchConfiguration : ISoundSwitchConfiguration
 
     public bool LimitMuteBannersToTarget { get; set; } = true;
 
+    /// <summary>
+    ///     The mute action applies to every active capture endpoint instead of the configured
+    ///     target or the Windows default input. The stored <see cref="MuteRecordingDevice" /> is
+    ///     kept dormant while this is set, so switching back restores the single-device selection.
+    /// </summary>
+    public bool MuteAllMicrophones { get; set; }
+
     /// <inheritdoc />
     public HashSet<Model.AppSoundRule> AppSoundRules { get; set; } = new();
 

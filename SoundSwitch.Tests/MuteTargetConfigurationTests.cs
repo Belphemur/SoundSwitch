@@ -50,4 +50,40 @@ public class MuteTargetConfigurationTests
         restored.MuteRecordingDevice.IsUsb.Should().BeTrue();
         restored.MuteRecordingDevice.NameClean.Should().Be(device.NameClean);
     }
+
+    [Test]
+    public void LegacyConfiguration_KeepsMuteAllMicrophonesOff()
+    {
+        var config = JsonConvert.DeserializeObject<SoundSwitchConfiguration>("{}");
+
+        config.Should().NotBeNull();
+        config.Migrate().Should().BeTrue();
+        config.MuteAllMicrophones.Should().BeFalse("old configurations keep the single-device behaviour (ADR decision D6: no auto-migration)");
+    }
+
+    [Test]
+    public void MuteAllMicrophones_SurvivesConfigurationRoundTrip()
+    {
+        var config = new SoundSwitchConfiguration { MuteAllMicrophones = true };
+
+        var restored = JsonConvert.DeserializeObject<SoundSwitchConfiguration>(JsonConvert.SerializeObject(config));
+
+        restored.Should().NotBeNull();
+        restored.MuteAllMicrophones.Should().BeTrue();
+    }
+
+    [Test]
+    public void MuteAllMicrophones_KeepsTheStoredSingleTargetDormant()
+    {
+        const string deviceId = "{0.0.1.00000000}.{59e4df6f-d9a6-4ce0-9899-49dede000001}";
+        var device = new DeviceInfo("Microphone (USB Audio)", deviceId, EDataFlow.eCapture, true, DateTime.UtcNow);
+        var config = new SoundSwitchConfiguration { MuteAllMicrophones = true, MuteRecordingDevice = device };
+
+        var restored = JsonConvert.DeserializeObject<SoundSwitchConfiguration>(JsonConvert.SerializeObject(config));
+
+        restored.Should().NotBeNull();
+        restored.MuteAllMicrophones.Should().BeTrue();
+        restored.MuteRecordingDevice.Should().NotBeNull("the dormant single target survives the round-trip so switching back restores it");
+        restored.MuteRecordingDevice!.Id.Should().Be(deviceId);
+    }
 }

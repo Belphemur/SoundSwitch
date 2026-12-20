@@ -137,6 +137,17 @@ internal class NotificationBanner(INotificationSettings notificationSettings, ID
         _bannerManager.ShowNotification(bannerData);
     }
 
+    public void NotifyAppRuleNoDevice(AppSoundRule rule)
+    {
+        var content = NotificationContentBuilder.BuildAppRuleNoDevice();
+        var bannerData = CreateBannerData();
+        bannerData.Priority = content.Priority;
+        bannerData.Image = content.Image;
+        bannerData.Title = content.Title;
+        bannerData.Text = content.Text;
+        _bannerManager.ShowNotification(bannerData);
+    }
+
     public void NotifyMicrophoneMuteChanged(string deviceId, string microphoneName, bool newMuteState)
     {
         _microphoneMuteBannerManager.RunOnUiThread(() =>

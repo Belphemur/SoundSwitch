@@ -125,6 +125,14 @@ internal static class NotificationContentBuilder
         Text = SettingsStrings.appSoundLock_rule_noProcess
     };
 
+    internal static BannerData BuildAppRuleNoDevice() => new()
+    {
+        Priority = 1,
+        Image = Resources.default_profile_image,
+        Title = SettingsStrings.appSoundLock_tab,
+        Text = SettingsStrings.appSoundLock_rule_noDevice
+    };
+
     /// <summary>Both microphone presentations are available for either lifetime.</summary>
     internal static BannerData BuildMicrophoneBanner(string microphoneName, bool isMuted)
     {

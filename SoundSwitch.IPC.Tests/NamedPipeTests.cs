@@ -272,8 +272,8 @@ public sealed class NamedPipeTests
     {
         IPipeMessage original = new ErrorResponse { NotReady = true, Error = "x" };
 
-        var bytes = MessagePackSerializer.Serialize(original, MessagePackSerializerOptions.Standard);
-        var result = MessagePackSerializer.Deserialize<IPipeMessage>(bytes, MessagePackSerializerOptions.Standard);
+        var bytes = MessagePackSerializer.Serialize(original, MessagePackSerializerOptions.Default);
+        var result = MessagePackSerializer.Deserialize<IPipeMessage>(bytes.AsSpan(), MessagePackSerializerOptions.Default);
 
         var errorResponse = result.Should().BeOfType<ErrorResponse>("union key 15 must map back to ErrorResponse").Which;
         errorResponse.NotReady.Should().BeTrue();

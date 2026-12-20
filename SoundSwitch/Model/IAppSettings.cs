@@ -90,6 +90,12 @@ public interface IAppSettings
     bool LimitMuteBannersToTarget { get; set; }
 
     /// <summary>
+    /// The mute action applies to every active capture endpoint. The stored
+    /// <see cref="MuteRecordingDevice" /> is kept dormant while this is set.
+    /// </summary>
+    bool MuteAllMicrophones { get; set; }
+
+    /// <summary>
     /// For the app to check for update
     /// </summary>
     /// <param name="trigger">What initiated the check (manual tray click or a settings change).</param>

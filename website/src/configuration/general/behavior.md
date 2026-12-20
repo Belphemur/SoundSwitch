@@ -24,7 +24,7 @@ Determines what icon the SoundSwitch tray icon displays.
 | **Playback** | Show the icon of the active playback (speaker/headphone) device. |
 | **Both** | Show the current device icons, alternating between playback and recording. |
 | **Theme Based** | Use a light or dark application icon that matches the current Windows taskbar theme. |
-| **Microphone Mute State** | Show a microphone glyph that reflects the mute state of the configured mute microphone (**Windows default communication input** by default, or the device chosen in **Mute microphone**). The icon updates live whenever the Windows mute state of that microphone changes, including changes from the SoundSwitch hotkey or Windows settings; a hardware mute button updates the icon only when the device reports the press as a Windows mute change. |
+| **Microphone Mute State** | Show a microphone glyph that reflects the mute state of the configured mute microphone (**Windows default communication input** by default, or the device chosen in **Mute microphone**). The icon updates live whenever the Windows mute state of that microphone changes, including changes from the SoundSwitch hotkey or Windows settings; a hardware mute button updates the icon only when the device reports the press as a Windows mute change. With **All microphones** selected, the glyph shows muted only when every connected microphone is muted. |
 
 ### Double-click Action
 
@@ -36,7 +36,7 @@ Sets what happens when you double-click the tray icon.
 | **Switch recording device** | Cycles to the next available recording device. |
 | **Open settings** | Opens the SoundSwitch settings window. |
 | **Switch profile** | Cycles through the configured audio profiles. |
-| **Toggle mute microphone** | Mutes or unmutes the configured mute microphone (**Windows default input** by default, or the device chosen in **Mute microphone**). |
+| **Toggle mute microphone** | Mutes or unmutes the configured mute microphone (**Windows default input** by default, or the device chosen in **Mute microphone**). With **All microphones** selected, it mutes every connected microphone while any of them is unmuted, and unmutes them all once every microphone is muted. |
 | **Disabled** | Disables double-click detection entirely. The device menu opens instantly on a single click with **no delay**. Choose this if you never use the double-click action and want the fastest possible access to the tray menu. |
 
 ::: tip Faster tray menu

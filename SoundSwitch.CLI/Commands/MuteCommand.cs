@@ -53,8 +53,10 @@ public class MuteCommand : AsyncCommand<MuteCommand.Settings>
 
             var targetState = settings.Toggle ? !currentState.IsMuted : settings.State!.Value;
 
-            // Already in the requested state: no change needed.
-            if (targetState == currentState.IsMuted)
+            // Only a mute request on an all-muted state is provably redundant. An unmute must
+            // always be sent: in mute-all mode the aggregate "unmuted" means "not all muted", so
+            // mixed endpoints would otherwise stay muted while the command reports success.
+            if (targetState && currentState.IsMuted)
             {
                 WriteMicrophoneState(currentState);
                 return 0;
@@ -113,8 +115,16 @@ public class MuteCommand : AsyncCommand<MuteCommand.Settings>
                     // Determine target state
                     var targetState = settings.Toggle ? !currentState.IsMuted : settings.State!.Value;
 
-                    // Set new state if different from current
-                    if (targetState != currentState.IsMuted)
+                    // Only a mute request on an all-muted state is provably redundant (kept for
+                    // the "already muted" report). An unmute must always be sent: in mute-all
+                    // mode the aggregate "unmuted" means "not all muted", so mixed endpoints
+                    // would otherwise stay muted while the command reports success.
+                    if (targetState && currentState.IsMuted)
+                    {
+                        AnsiConsole.MarkupLine(
+                            $"[blue]{currentState.DeviceName}[/] already {(currentState.IsMuted ? "[red]muted[/]" : "[green]unmuted[/]")}");
+                    }
+                    else
                     {
                         var muteResponse = await NamedPipe.SendRequestAsync<MicrophoneStateResponse>(
                             PipeConstants.GetUserPipeName(),
@@ -128,11 +138,6 @@ public class MuteCommand : AsyncCommand<MuteCommand.Settings>
 
                         AnsiConsole.MarkupLine(
                             $"[blue]{muteResponse.DeviceName}[/] is now {(muteResponse.IsMuted ? "[red]muted[/]" : "[green]unmuted[/]")}");
-                    }
-                    else
-                    {
-                        AnsiConsole.MarkupLine(
-                            $"[blue]{currentState.DeviceName}[/] already {(currentState.IsMuted ? "[red]muted[/]" : "[green]unmuted[/]")}");
                     }
 
                     return 0;

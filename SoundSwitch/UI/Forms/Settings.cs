@@ -95,6 +95,7 @@ public sealed partial class SettingsForm : Form
     private TableLayoutPanel _muteTargetPanel;
     private Label _muteTargetLabel;
     private ComboBox _muteTargetComboBox;
+    private ToolTip _muteTargetTooltip;
     private bool _suppressMuteTargetSelection;
     private CheckBox _limitMuteBannersCheckBox;
 
@@ -450,7 +451,7 @@ public sealed partial class SettingsForm : Form
         public override string ToString() => Label;
     }
 
-    private sealed record MuteTargetChoice(string Label, DeviceInfo Device)
+    private sealed record MuteTargetChoice(string Label, DeviceInfo Device, bool All)
     {
         public override string ToString() => Label;
     }
@@ -484,15 +485,30 @@ public sealed partial class SettingsForm : Form
         };
         _muteTargetComboBox.SelectedIndexChanged += (_, _) =>
         {
-            if (!_loaded || _suppressMuteTargetSelection || _muteTargetComboBox.SelectedItem is not MuteTargetChoice choice)
+            if (_muteTargetComboBox.SelectedItem is not MuteTargetChoice choice)
                 return;
 
+            // The tooltip follows the selected entry: the all-microphones mode carries its own hint.
+            _muteTargetTooltip.SetToolTip(_muteTargetComboBox, GetBannerString(choice.All ? "mute.target.all.tooltip" : "mute.target.tooltip"));
+
+            if (!_loaded || _suppressMuteTargetSelection)
+                return;
+
+            if (choice.All)
+            {
+                // The stored single target is kept dormant while mute-all is on, so switching
+                // back to that device restores the selection without re-picking it.
+                _appSettings.MuteAllMicrophones = true;
+                return;
+            }
+
+            _appSettings.MuteAllMicrophones = false;
             _appSettings.MuteRecordingDevice = choice.Device;
         };
 
-        var tooltip = new ToolTip();
-        tooltip.SetToolTip(_muteTargetLabel, GetBannerString("mute.target.tooltip"));
-        tooltip.SetToolTip(_muteTargetComboBox, GetBannerString("mute.target.tooltip"));
+        _muteTargetTooltip = new ToolTip();
+        _muteTargetTooltip.SetToolTip(_muteTargetLabel, GetBannerString("mute.target.tooltip"));
+        _muteTargetTooltip.SetToolTip(_muteTargetComboBox, GetBannerString("mute.target.tooltip"));
         _muteTargetPanel.Controls.Add(_muteTargetLabel, 0, 0);
         _muteTargetPanel.Controls.Add(_muteTargetComboBox, 1, 0);
         recordingTabPage.Controls.Add(_muteTargetPanel);
@@ -508,14 +524,22 @@ public sealed partial class SettingsForm : Form
             var devices = _audioDeviceLister.GetDevices(EDataFlow.eCapture, EDeviceState.Active | EDeviceState.Unplugged);
 
             _muteTargetComboBox.Items.Clear();
-            var defaultChoice = new MuteTargetChoice(GetBannerString("mute.target.default"), null);
+            var defaultChoice = new MuteTargetChoice(GetBannerString("mute.target.default"), null, false);
             _muteTargetComboBox.Items.Add(defaultChoice);
+            var allChoice = new MuteTargetChoice(GetBannerString("mute.target.all"), null, true);
+            _muteTargetComboBox.Items.Add(allChoice);
 
             foreach (var device in devices.OrderBy(device => device.NameClean))
-                _muteTargetComboBox.Items.Add(new MuteTargetChoice(device.NameClean, Snapshot(device)));
+                _muteTargetComboBox.Items.Add(new MuteTargetChoice(device.NameClean, Snapshot(device), false));
 
             MuteTargetChoice selected;
-            if (stored == null)
+            if (_appSettings.MuteAllMicrophones)
+            {
+                // Mute-all is selected: show it even when a single target is stored — the
+                // stored device stays dormant until the user picks it (or the default) again.
+                selected = allChoice;
+            }
+            else if (stored == null)
             {
                 selected = defaultChoice;
             }
@@ -532,7 +556,7 @@ public sealed partial class SettingsForm : Form
 
                 if (selected == null)
                 {
-                    selected = new MuteTargetChoice(GetBannerString("mute.target.unavailable"), stored);
+                    selected = new MuteTargetChoice(GetBannerString("mute.target.unavailable"), stored, false);
                     _muteTargetComboBox.Items.Add(selected);
                 }
             }

@@ -12,6 +12,7 @@ using Serilog;
 using SoundSwitch.Audio.Manager;
 using SoundSwitch.Audio.Manager.Interop.Enum;
 using SoundSwitch.Common.Framework.Audio.Device;
+using SoundSwitch.Framework.Audio;
 using SoundSwitch.Framework.Configuration;
 using SoundSwitch.Framework.NotificationManager;
 using SoundSwitch.Framework.Telemetry;
@@ -30,6 +31,7 @@ namespace SoundSwitch.Services
         private readonly ProcessMonitor _processMonitor;
         private readonly NotificationManager _notificationManager;
         private readonly IAudioDeviceLister _audioDeviceLister;
+        private readonly DeviceUsability _deviceUsability;
         private readonly HotkeyRegistry _hotkeyRegistry;
         private readonly ILogger _logger = Log.ForContext<AppSoundLockManager>();
         private readonly object _lock = new();
@@ -69,6 +71,7 @@ namespace SoundSwitch.Services
             _processMonitor = processMonitor;
             _notificationManager = notificationManager;
             _audioDeviceLister = audioDeviceLister;
+            _deviceUsability = new DeviceUsability(audioDeviceLister);
             _hotkeyRegistry = hotkeyRegistry;
             _assignmentReconciler = new AppRuleAssignmentReconciler(configuration, audioSwitcher);
         }
@@ -601,9 +604,6 @@ namespace SoundSwitch.Services
                 return;
             }
 
-            var pairIndex = TakeNextPairIndex(rule.Id, pairs.Count);
-            var pair = pairs[pairIndex];
-
             // Find every matching process first so "nothing running" always wins over an
             // unavailable device: the user gets the actionable no-process message.
             var matches = new List<(uint ProcessId, string ProcessName, string ProcessPath)>();
@@ -631,22 +631,27 @@ namespace SoundSwitch.Services
                 }
             }
 
-            if (matches.Count == 0)
+            // Skip pairs whose devices aren't available right now and move to the next usable
+            // one, wrapping around. The cursor only moves past a pair that passed the check;
+            // neither a no-process press nor a fully unavailable cycle moves it (ADR D2/D3).
+            var pairIndex = TakeNextUsablePairIndex(rule, matches.Count);
+            if (pairIndex == null)
             {
-                _logger.Information("App rule hotkey pressed but no running process matches {ProcessPattern}", rule.ProcessPath);
-                _notificationManager.NotifyAppRuleNoProcess(rule);
-                RevertPairIndex(rule.Id, pairIndex, pairs.Count);
+                if (matches.Count == 0)
+                {
+                    _logger.Information("App rule hotkey pressed but no running process matches {ProcessPattern}", rule.ProcessPath);
+                    _notificationManager.NotifyAppRuleNoProcess(rule);
+                }
+                else
+                {
+                    _logger.Warning("App rule hotkey pressed but no device of any pair could be resolved for {ProcessPattern}", rule.ProcessPath);
+                    _notificationManager.NotifyAppRuleNoDevice(rule);
+                }
+
                 return;
             }
 
-            // A pair that resolves to no live device can't be applied; keep the cycle where
-            // it is so the user can plug the device back in and press again.
-            if (!CanApplyPair(pair))
-            {
-                _logger.Warning("App rule hotkey pressed but no device of pair {Index} could be resolved for {ProcessPattern}", pairIndex, rule.ProcessPath);
-                RevertPairIndex(rule.Id, pairIndex, pairs.Count);
-                return;
-            }
+            var pair = pairs[pairIndex.Value];
 
             var changed = false;
             // Switch-time resolution per role, kept through the loop: the banner reports what the
@@ -687,8 +692,8 @@ namespace SoundSwitch.Services
 
             // Notify even when the endpoint already matched: the hotkey did apply this pair,
             // and the banner is the feedback that tells the user which pair is now active.
-            // The cycle index was already reserved by TakeNextPairIndex, so a notification
-            // failure cannot block the cycle.
+            // The cursor was advanced after the usability check (ADR D5), so a notification
+            // failure cannot roll the cycle back.
             if (rule.Notify)
             {
                 // Roles come from the switch's own resolution (kept through the loop): an
@@ -709,43 +714,75 @@ namespace SoundSwitch.Services
 
             if (!changed)
             {
-                _logger.Debug("App rule pair {Index} for {ProcessPattern} was already applied", pairIndex, rule.ProcessPath);
+                _logger.Debug("App rule pair {Index} for {ProcessPattern} was already applied", pairIndex.Value, rule.ProcessPath);
             }
         }
 
         /// <summary>
-        /// Whether at least one side of the pair resolves to a live device.
+        /// Whether at least one side of the pair is usable right now, through the shared
+        /// <see cref="DeviceUsability"/> predicate. The switch path keeps
+        /// <see cref="DeviceResolver.Resolve(DeviceInfo?, IAudioDeviceLister)"/> for self-heal;
+        /// internal so the routing is unit-testable without audio infrastructure.
         /// </summary>
-        private bool CanApplyPair(AppSoundRuleDevicePair pair)
-        {
-            return Resolves(pair.Playback) || Resolves(pair.Recording);
+        internal bool CanApplyPair(AppSoundRuleDevicePair pair) =>
+            (pair.Playback != null && _deviceUsability.IsUsable(pair.Playback)) ||
+            (pair.Recording != null && _deviceUsability.IsUsable(pair.Recording));
 
-            bool Resolves(DeviceInfo? device) =>
-                device != null && DeviceResolver.Resolve(device, _audioDeviceLister) != null;
-        }
-
-        private int TakeNextPairIndex(Guid ruleId, int pairCount)
+        /// <summary>
+        /// The hotkey press's cycle decision (ADR D2/D3/D5). With no matched process the
+        /// cursor is untouched (the caller sends the no-process message); otherwise the
+        /// pairs are walked from the stored cursor (the next pair to apply) to the first
+        /// usable one and the cursor advances past it — even when the switch is a no-op.
+        /// Pure so the skip/wrap/advance semantics are unit-testable without audio.
+        /// </summary>
+        /// <param name="pairs">The rule's ordered device pairs.</param>
+        /// <param name="cursor">Index of the pair to try next (0 for a fresh rule).</param>
+        /// <param name="matchCount">Number of running processes matched by the press.</param>
+        /// <param name="isUsable">Whether a pair can be applied right now.</param>
+        /// <param name="nextCursor">The cursor to store; unchanged when nothing is returned.</param>
+        /// <returns>The pair index to apply, or <c>null</c> when nothing should be applied.</returns>
+        internal static int? SelectNextUsablePairIndex<T>(
+            IReadOnlyList<T> pairs,
+            int cursor,
+            int matchCount,
+            Func<T, bool> isUsable,
+            out int nextCursor)
         {
-            lock (_lock)
+            nextCursor = cursor;
+
+            // "Nothing running" wins over "device unavailable": leave the cycle where it is.
+            if (matchCount == 0)
             {
-                var index = _nextPairIndex.TryGetValue(ruleId, out var i) && i >= 0 && i < pairCount ? i : 0;
-                _nextPairIndex[ruleId] = pairCount <= 0 ? 0 : (index + 1) % pairCount;
-                return index;
+                return null;
             }
+
+            // The cursor is the next pair to apply (0 on a fresh rule, then j+1 after a
+            // press). The shared walker is exclusive, so passing cursor - 1 makes it start
+            // at that pair; cursor 0 therefore starts the first press at pair 0.
+            var index = CycleSelector.NextUsableIndex(pairs, cursor - 1, isUsable);
+            if (index == null)
+            {
+                // No usable pair: the cursor does not move.
+                return null;
+            }
+
+            nextCursor = (index.Value + 1) % pairs.Count;
+            return index;
         }
 
-        private void RevertPairIndex(Guid ruleId, int appliedIndex, int pairCount)
+        private int? TakeNextUsablePairIndex(AppSoundRule rule, int matchCount)
         {
+            var pairs = rule.DevicePairs;
             lock (_lock)
             {
-                // Only rewind when this press still owns the cursor. A newer press that
-                // already took the next index must not be clobbered.
-                if (pairCount > 0 &&
-                    _nextPairIndex.TryGetValue(ruleId, out var next) &&
-                    next == (appliedIndex + 1) % pairCount)
+                var cursor = _nextPairIndex.TryGetValue(rule.Id, out var i) && i >= 0 && i < pairs.Count ? i : 0;
+                var index = SelectNextUsablePairIndex(pairs, cursor, matchCount, CanApplyPair, out var nextCursor);
+                if (index != null)
                 {
-                    _nextPairIndex[ruleId] = appliedIndex;
+                    _nextPairIndex[rule.Id] = nextCursor;
                 }
+
+                return index;
             }
         }
 
@@ -796,6 +833,8 @@ namespace SoundSwitch.Services
         /// self-heal the stored <see cref="DeviceInfo"/> when the live device differs (new id or name,
         /// e.g. after a driver update). This is what keeps rules working and turns the migrated
         /// name=id placeholder rules back into properly named rules after the first successful match.
+        /// Unlike the usability check (<see cref="DeviceUsability.IsUsable"/>), this is intentionally
+        /// the full resolver: only a pair that is actually applied refreshes the stored identity.
         /// </summary>
         /// <returns>The switch outcome, including the resolved device for the notification.</returns>
         private RuleDeviceSwitchResult SwitchRuleDevice(AppSoundRuleDevicePair pair, Func<AppSoundRuleDevicePair, DeviceInfo?> getter, Action<AppSoundRuleDevicePair, DeviceInfo> setter, EDataFlow flow, uint processId)
